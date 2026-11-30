@@ -43,18 +43,16 @@ namespace
 
     Interface coating()
     {
-        return {.tf = series(wavelengths, {0.5, 0.6}),
-                .tb = series(wavelengths, {0.45, 0.55}),
-                .rf = series(wavelengths, {0.1, 0.2}),
-                .rb = series(wavelengths, {0.3, 0.25})};
+        return {
+          .front = {.t = series(wavelengths, {0.5, 0.6}), .r = series(wavelengths, {0.1, 0.2})},
+          .back = {.t = series(wavelengths, {0.45, 0.55}), .r = series(wavelengths, {0.3, 0.25})}};
     }
 
     Interface otherCoating()
     {
-        return {.tf = series(wavelengths, {0.7, 0.4}),
-                .tb = series(wavelengths, {0.65, 0.5}),
-                .rf = series(wavelengths, {0.15, 0.3}),
-                .rb = series(wavelengths, {0.2, 0.35})};
+        return {
+          .front = {.t = series(wavelengths, {0.7, 0.4}), .r = series(wavelengths, {0.15, 0.3})},
+          .back = {.t = series(wavelengths, {0.65, 0.5}), .r = series(wavelengths, {0.2, 0.35})}};
     }
 
     Interface noReflection()
@@ -70,13 +68,13 @@ namespace
     // Front pane with a coating towards the air and an interface to an interlayer.
     Assembly coatedFrontPane()
     {
-        return Assembly(otherCoating()).add(bulkOf(frontGlass()), noReflection());
+        return Assembly(otherCoating()).append(bulkOf(frontGlass()), noReflection());
     }
 
     // Back pane with an interface to an interlayer and a bare surface towards the air.
     Assembly uncoatedBackPane()
     {
-        return Assembly(noReflection()).add(bulkOf(backGlass()), surfaceOf(backGlass()));
+        return Assembly(noReflection()).append(bulkOf(backGlass()), surfaceOf(backGlass()));
     }
 }   // namespace
 
@@ -85,9 +83,9 @@ namespace
 TEST(CompoundProductRoundTrip, InterfaceInsideLaminateOfThreePanes)
 {
     const auto middleGlass{bulkOf(backGlass())};
-    const auto frontPart{coatedFrontPane().add(interlayer(), noReflection())};
+    const auto frontPart{coatedFrontPane().append(interlayer(), noReflection())};
     const auto whole{
-      frontPart.add(middleGlass, coating()).add(interlayer(), uncoatedBackPane())};
+      frontPart.append(middleGlass, coating()).append(interlayer(), uncoatedBackPane())};
 
     const auto result{whole.externalProperties().deconstructPartInTheMiddle(
       frontPart, middleGlass, interlayer(), uncoatedBackPane())};
@@ -101,8 +99,9 @@ TEST(CompoundProductRoundTrip, InterfaceInsideLaminateOfThreePanes)
 TEST(CompoundProductRoundTrip, PartBehind)
 {
     const Assembly frontPart{otherCoating()};
-    const auto remainingPart{Assembly(coating()).add(bulkOf(backGlass()), surfaceOf(backGlass()))};
-    const auto whole{frontPart.add(bulkOf(frontGlass()), remainingPart)};
+    const auto remainingPart{
+      Assembly(coating()).append(bulkOf(backGlass()), surfaceOf(backGlass()))};
+    const auto whole{frontPart.append(bulkOf(frontGlass()), remainingPart)};
 
     const auto result{
       whole.externalProperties().deconstructPartBehind(frontPart, bulkOf(frontGlass()))};
@@ -116,19 +115,19 @@ TEST(CompoundProductRoundTrip, PartBehind)
 // never taken apart.
 TEST(CompoundProductRoundTrip, RemainingPartIsUsedInAnAssembly)
 {
-    const auto behindFrontGlass{Assembly(coating()).add(interlayer(), uncoatedBackPane())};
+    const auto behindFrontGlass{Assembly(coating()).append(interlayer(), uncoatedBackPane())};
     const Assembly oldFrontSurface{surfaceOf(frontGlass())};
     const auto measuredLaminate{
-      oldFrontSurface.add(bulkOf(frontGlass()), behindFrontGlass).externalProperties()};
+      oldFrontSurface.append(bulkOf(frontGlass()), behindFrontGlass).externalProperties()};
 
     const auto remaining{
       measuredLaminate.deconstructPartBehind(oldFrontSurface, bulkOf(frontGlass()))};
     const auto newLaminate{Assembly(surfaceOf(backGlass()))
-                             .add(bulkOf(backGlass()), remaining.value)
+                             .append(bulkOf(backGlass()), remaining.value)
                              .externalProperties()};
 
     const auto expected{Assembly(surfaceOf(backGlass()))
-                          .add(bulkOf(backGlass()), behindFrontGlass)
+                          .append(bulkOf(backGlass()), behindFrontGlass)
                           .externalProperties()};
     EXPECT_TRUE(remaining.diagnostics.empty());
     expectNear(newLaminate, expected, Tolerance);
@@ -138,8 +137,8 @@ TEST(CompoundProductRoundTrip, PartInFrontOf)
 {
     const Assembly backPart{otherCoating()};
     const auto remainingPart{
-      Assembly(surfaceOf(frontGlass())).add(bulkOf(frontGlass()), coating())};
-    const auto whole{remainingPart.add(bulkOf(backGlass()), backPart)};
+      Assembly(surfaceOf(frontGlass())).append(bulkOf(frontGlass()), coating())};
+    const auto whole{remainingPart.append(bulkOf(backGlass()), backPart)};
 
     const auto result{
       whole.externalProperties().deconstructPartInFrontOf(bulkOf(backGlass()), backPart)};
@@ -152,7 +151,7 @@ TEST(CompoundProductRoundTrip, PartInFrontOf)
 // uncoated panes.
 TEST(CompoundProductRoundTrip, BulkBetweenCoatedPanes)
 {
-    const auto whole{coatedFrontPane().add(interlayer(), uncoatedBackPane())};
+    const auto whole{coatedFrontPane().append(interlayer(), uncoatedBackPane())};
 
     const auto result{
       whole.externalProperties().deconstructBulk(coatedFrontPane(), uncoatedBackPane(), InterlayerThickness)};
@@ -165,7 +164,7 @@ TEST(CompoundProductRoundTrip, BulkBetweenCoatedPanes)
 // A known part that is known only as a whole is given as an Assembly of its external properties.
 TEST(CompoundProductRoundTrip, KnownPartGivenByItsExternalProperties)
 {
-    const auto whole{coatedFrontPane().add(interlayer(), uncoatedBackPane())};
+    const auto whole{coatedFrontPane().append(interlayer(), uncoatedBackPane())};
     const Assembly frontPartAsAWhole{coatedFrontPane().externalProperties()};
 
     const auto result{
@@ -178,7 +177,7 @@ TEST(CompoundProductRoundTrip, KnownPartGivenByItsExternalProperties)
 TEST(CompoundProductRoundTrip, Monolithic)
 {
     const auto pane{
-      Assembly(surfaceOf(frontGlass())).add(bulkOf(frontGlass()), surfaceOf(frontGlass()))};
+      Assembly(surfaceOf(frontGlass())).append(bulkOf(frontGlass()), surfaceOf(frontGlass()))};
 
     const auto result{pane.externalProperties().deconstructMonolithic(GlassThickness)};
 
@@ -190,7 +189,7 @@ TEST(CompoundProductRoundTrip, Monolithic)
 
 TEST(CompoundProductRoundTrip, CoatingOnBack)
 {
-    const auto pane{Assembly(surfaceOf(frontGlass())).add(bulkOf(frontGlass()), coating())};
+    const auto pane{Assembly(surfaceOf(frontGlass())).append(bulkOf(frontGlass()), coating())};
 
     const auto result{pane.externalProperties().deconstructCoating(frontGlass(), Side::Back)};
 
@@ -200,7 +199,7 @@ TEST(CompoundProductRoundTrip, CoatingOnBack)
 
 TEST(CompoundProductRoundTrip, CoatingOnFront)
 {
-    const auto pane{Assembly(coating()).add(bulkOf(frontGlass()), surfaceOf(frontGlass()))};
+    const auto pane{Assembly(coating()).append(bulkOf(frontGlass()), surfaceOf(frontGlass()))};
 
     const auto result{pane.externalProperties().deconstructCoating(frontGlass(), Side::Front)};
 
@@ -211,8 +210,8 @@ TEST(CompoundProductRoundTrip, CoatingOnFront)
 TEST(CompoundProductRoundTrip, Interlayer)
 {
     const auto laminate{Assembly(surfaceOf(frontGlass()))
-                          .add(bulkOf(frontGlass()), noReflection())
-                          .add(interlayer(), uncoatedBackPane())};
+                          .append(bulkOf(frontGlass()), noReflection())
+                          .append(interlayer(), uncoatedBackPane())};
 
     const auto result{
       laminate.externalProperties().deconstructInterlayer(frontGlass(), backGlass(), InterlayerThickness)};
@@ -225,8 +224,8 @@ TEST(CompoundProductRoundTrip, Interlayer)
 TEST(CompoundProductRoundTrip, EmbeddedCoating)
 {
     const auto laminate{Assembly(surfaceOf(frontGlass()))
-                          .add(bulkOf(frontGlass()), coating())
-                          .add(interlayer(), uncoatedBackPane())};
+                          .append(bulkOf(frontGlass()), coating())
+                          .append(interlayer(), uncoatedBackPane())};
 
     const auto result{laminate.externalProperties().deconstructEmbeddedCoating(
       frontGlass(), backGlass(), interlayer())};
@@ -238,8 +237,8 @@ TEST(CompoundProductRoundTrip, EmbeddedCoating)
 TEST(CompoundProductRoundTrip, DoubleMonolithicUncoatedSurfaces)
 {
     const auto layers{Assembly(surfaceOf(frontGlass()))
-                        .add(bulkOf(frontGlass()), coating())
-                        .add(bulkOf(backGlass()), surfaceOf(backGlass()))};
+                        .append(bulkOf(frontGlass()), coating())
+                        .append(bulkOf(backGlass()), surfaceOf(backGlass()))};
 
     const auto result{
       layers.externalProperties().deconstructDoubleMonolithic(frontGlass(), backGlass())};
@@ -250,17 +249,15 @@ TEST(CompoundProductRoundTrip, DoubleMonolithicUncoatedSurfaces)
 
 TEST(CompoundProductRoundTrip, DoubleMonolithicAbsorbingSurfaces)
 {
-    const Interface frontSurface{.tf = series(wavelengths, {0.6, 0.7}),
-                                 .tb = series(wavelengths, {0.6, 0.7}),
-                                 .rf = series(wavelengths, {0.2, 0.1}),
-                                 .rb = series(wavelengths, {0.15, 0.12})};
-    const Interface backSurface{.tf = series(wavelengths, {0.66, 0.8}),
-                                .tb = series(wavelengths, {0.66, 0.8}),
-                                .rf = series(wavelengths, {0.12, 0.07}),
-                                .rb = series(wavelengths, {0.18, 0.09})};
+    const Interface frontSurface{
+      .front = {.t = series(wavelengths, {0.6, 0.7}), .r = series(wavelengths, {0.2, 0.1})},
+      .back = {.t = series(wavelengths, {0.6, 0.7}), .r = series(wavelengths, {0.15, 0.12})}};
+    const Interface backSurface{
+      .front = {.t = series(wavelengths, {0.66, 0.8}), .r = series(wavelengths, {0.12, 0.07})},
+      .back = {.t = series(wavelengths, {0.66, 0.8}), .r = series(wavelengths, {0.18, 0.09})}};
     const auto layers{Assembly(frontSurface)
-                        .add(bulkOf(frontGlass()), coating())
-                        .add(bulkOf(backGlass()), backSurface)};
+                        .append(bulkOf(frontGlass()), coating())
+                        .append(bulkOf(backGlass()), backSurface)};
 
     const auto result{layers.externalProperties().deconstructDoubleMonolithic(frontSurface,
                                                   bulkOf(frontGlass()),
@@ -278,17 +275,17 @@ TEST(CompoundProductRoundTrip, MeasuredPaneAtAnotherThickness)
 {
     constexpr double NewThickness{3.0};
     const auto measured{Assembly(surfaceOf(frontGlass()))
-                          .add(bulkOf(frontGlass()), surfaceOf(frontGlass()))
+                          .append(bulkOf(frontGlass()), surfaceOf(frontGlass()))
                           .externalProperties()};
 
     const auto glass{measured.deconstructMonolithic(GlassThickness).value};
     const auto result{Assembly(uncoatedInterface(glass))
-                        .add(glass.bulk.atThickness(NewThickness), uncoatedInterface(glass))
+                        .append(glass.bulk.atThickness(NewThickness), uncoatedInterface(glass))
                         .externalProperties()};
 
     const auto expected{
       Assembly(surfaceOf(frontGlass()))
-        .add(frontGlass().bulk.atThickness(NewThickness), surfaceOf(frontGlass()))
+        .append(frontGlass().bulk.atThickness(NewThickness), surfaceOf(frontGlass()))
         .externalProperties()};
     expectNear(result, expected, Tolerance);
 }
@@ -299,24 +296,24 @@ TEST(CompoundProductRoundTrip, MeasuredPaneAtAnotherThickness)
 TEST(CompoundProductRoundTrip, LaminateFromTwoMeasuredPanes)
 {
     const auto measuredFront{Assembly(surfaceOf(frontGlass()))
-                               .add(bulkOf(frontGlass()), surfaceOf(frontGlass()))
+                               .append(bulkOf(frontGlass()), surfaceOf(frontGlass()))
                                .externalProperties()};
     const auto measuredBack{Assembly(surfaceOf(backGlass()))
-                              .add(bulkOf(backGlass()), surfaceOf(backGlass()))
+                              .append(bulkOf(backGlass()), surfaceOf(backGlass()))
                               .externalProperties()};
 
     const auto front{measuredFront.deconstructMonolithic(GlassThickness).value};
     const auto back{measuredBack.deconstructMonolithic(GlassThickness).value};
     const auto laminate{Assembly(uncoatedInterface(front))
-                          .add(bulkOf(front), noReflection())
-                          .add(interlayer(), noReflection())
-                          .add(bulkOf(back), uncoatedInterface(back))
+                          .append(bulkOf(front), noReflection())
+                          .append(interlayer(), noReflection())
+                          .append(bulkOf(back), uncoatedInterface(back))
                           .externalProperties()};
 
     const auto expected{Assembly(surfaceOf(frontGlass()))
-                          .add(bulkOf(frontGlass()), noReflection())
-                          .add(interlayer(), noReflection())
-                          .add(bulkOf(backGlass()), surfaceOf(backGlass()))
+                          .append(bulkOf(frontGlass()), noReflection())
+                          .append(interlayer(), noReflection())
+                          .append(bulkOf(backGlass()), surfaceOf(backGlass()))
                           .externalProperties()};
     expectNear(laminate, expected, Tolerance);
 }

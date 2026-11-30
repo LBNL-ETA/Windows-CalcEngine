@@ -11,11 +11,26 @@ namespace CompoundProduct
     //! An assembly starts with one part. Every step adds one bulk layer and the part behind it,
     //! so that parts and bulk layers always alternate:
     //!
-    //!     Assembly(frontPart).add(bulk, part).add(bulk, part).externalProperties()
+    //!     Assembly(frontPart).append(bulk, part).append(bulk, part).externalProperties()
     //!
     //! A part is given in one of three ways: as one Interface, as another Assembly, or as
     //! ExternalProperties of a part that is known only as a whole (a measured product, or the
     //! result of deconstructPartBehind, deconstructPartInFrontOf and deconstructPartInTheMiddle).
+    //!
+    //! An interface that has a coated side is placed on the side that follows from its place
+    //! in the assembly, however it was deconstructed. The interface that starts an assembly lies
+    //! on the front side of the bulk layer that follows it. An interface that is added with a
+    //! bulk layer lies on the back side of that bulk layer. A coating on the front side of a
+    //! later layer therefore starts an assembly of its own, which is then added as a part:
+    //!
+    //!     backPane = Assembly(coating).append(glass, surface)
+    //!     laminate = frontPane.append(interlayer, backPane)
+    //!
+    //! An interface without a coated side is never flipped. An interface that the caller has
+    //! placed with applyTo is stored as it is:
+    //!
+    //!     laminate = frontPane.append(interlayer, coating.applyTo(Side::Front)).append(glass,
+    //!     surface)
     //!
     //! An assembly is the only way to write a product. A product in which two interfaces touch,
     //! or which ends with a bulk layer, cannot be written.
@@ -23,7 +38,7 @@ namespace CompoundProduct
     //! The components of an assembly can be read with front and segments. A part that is known
     //! only as a whole is one interface in them, because nothing inside it is known.
     //!
-    //! add and flipped do not change the assembly. They return a new one.
+    //! append and flipped do not change the assembly. They return a new one.
     class Assembly
     {
     public:
@@ -35,11 +50,13 @@ namespace CompoundProduct
         };
 
         explicit Assembly(const Interface & frontPart);
+        explicit Assembly(const PlacedInterface & frontPart);
         explicit Assembly(const ExternalProperties & frontPart);
 
-        [[nodiscard]] Assembly add(const Bulk & bulk, const Interface & part) const;
-        [[nodiscard]] Assembly add(const Bulk & bulk, const ExternalProperties & part) const;
-        [[nodiscard]] Assembly add(const Bulk & bulk, const Assembly & part) const;
+        [[nodiscard]] Assembly append(const Bulk & bulk, const Interface & part) const;
+        [[nodiscard]] Assembly append(const Bulk & bulk, const PlacedInterface & part) const;
+        [[nodiscard]] Assembly append(const Bulk & bulk, const ExternalProperties & part) const;
+        [[nodiscard]] Assembly append(const Bulk & bulk, const Assembly & part) const;
 
         //! The same assembly seen from its back side.
         [[nodiscard]] Assembly flipped() const;

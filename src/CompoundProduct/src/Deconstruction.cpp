@@ -424,10 +424,10 @@ namespace CompoundProduct
                                                    const Bulk & bulk,
                                                    const size_t index)
         {
-            return {.surface = {.Tf = surface.tf[index].value(),
-                                .Tb = surface.tb[index].value(),
-                                .Rf = surface.rf[index].value(),
-                                .Rb = surface.rb[index].value()},
+            return {.surface = {.Tf = surface.front.t[index].value(),
+                                .Tb = surface.back.t[index].value(),
+                                .Rf = surface.front.r[index].value(),
+                                .Rb = surface.back.r[index].value()},
                     .tau = bulk.tau[index].value()};
         }
 
@@ -581,14 +581,27 @@ namespace CompoundProduct
 
         //! A part that consists of one interface, given as an Interface. The four properties are
         //! the same. Only the type and the names of the members change.
+        //! coatedSide is the side of its substrate on which the interface lies in the product.
         [[nodiscard]] WithDiagnostics<Interface>
-          asInterface(const WithDiagnostics<ExternalProperties> & part)
+          asInterface(const WithDiagnostics<ExternalProperties> & part,
+                      const std::optional<Side> coatedSide = std::nullopt)
         {
-            return {.value = {.tf = part.value.Tf,
-                              .tb = part.value.Tb,
-                              .rf = part.value.Rf,
-                              .rb = part.value.Rb},
+            return {.value = {.front = {.t = part.value.Tf, .r = part.value.Rf},
+                              .back = {.t = part.value.Tb, .r = part.value.Rb},
+                              .coatedSide = coatedSide},
                     .diagnostics = part.diagnostics};
+        }
+
+        //! External properties of a known back part. A back part that is one interface lies on
+        //! the back side of the bulk layer in front of it.
+        [[nodiscard]] ExternalProperties asBackPart(const Assembly & part)
+        {
+            if(!part.segments().empty())
+            {
+                return part.externalProperties();
+            }
+            const auto last{part.front().applyTo(Side::Back).interface};
+            return {.Tf = last.front.t, .Tb = last.back.t, .Rf = last.front.r, .Rb = last.back.r};
         }
         [[nodiscard]] WithDiagnostics<Bulk>
           toBulk(const std::vector<double> & wavelengths,
@@ -647,16 +660,15 @@ namespace CompoundProduct
         [[nodiscard]] Assembly paneBehindInterlayer(const Monolithic & pane)
         {
             return Assembly(nonReflectingInterface(pane.bulk.tau.getXArray()))
-              .add(pane.bulk, uncoatedInterface(pane));
+              .append(pane.bulk, uncoatedInterface(pane));
         }
     }   // namespace
 
     Interface uncoatedInterface(const Monolithic & substrate)
     {
-        return {.tf = 1.0 - substrate.surfaceReflectance,
-                .tb = 1.0 - substrate.surfaceReflectance,
-                .rf = substrate.surfaceReflectance,
-                .rb = substrate.surfaceReflectance};
+        return {
+          .front = {.t = 1.0 - substrate.surfaceReflectance, .r = substrate.surfaceReflectance},
+          .back = {.t = 1.0 - substrate.surfaceReflectance, .r = substrate.surfaceReflectance}};
     }
 
     WithDiagnostics<ExternalProperties>
@@ -668,7 +680,7 @@ namespace CompoundProduct
     {
         const KnownPart front{.externalProperties = frontPart.externalProperties(),
                               .bulkToRemainingPart = frontBulk};
-        const KnownPart back{.externalProperties = backPart.externalProperties(),
+        const KnownPart back{.externalProperties = asBackPart(backPart),
                              .bulkToRemainingPart = backBulk};
         return remainingPart(*this, &front, &back, tolerances);
     }
@@ -688,7 +700,7 @@ namespace CompoundProduct
                                                    const Assembly & backPart,
                                                    const Tolerances & tolerances) const
     {
-        const KnownPart back{.externalProperties = backPart.externalProperties(),
+        const KnownPart back{.externalProperties = asBackPart(backPart),
                              .bulkToRemainingPart = bulk};
         return remainingPart(*this, nullptr, &back, tolerances);
     }
@@ -699,7 +711,7 @@ namespace CompoundProduct
                                                               const Tolerances & tolerances) const
     {
         const auto front{frontPart.externalProperties()};
-        const auto back{backPart.externalProperties()};
+        const auto back{asBackPart(backPart)};
         auto allSeries{seriesOf(*this)};
         std::ranges::copy(seriesOf(front), std::back_inserter(allSeries));
         std::ranges::copy(seriesOf(back), std::back_inserter(allSeries));
@@ -750,19 +762,26 @@ namespace CompoundProduct
         {
             const auto coating{
               deconstructPartInFrontOf(substrate.bulk, bareSurfaceOf(substrate), generalTolerances)};
-            return asInterface(
-              withRules(coating.value, [&](const size_t index, const ExternalPoint & point) {
-                  return frontCoatingRules(
-                    point, measuredAt(*this, index), monolithicAt(substrate, index), tolerances);
-              }));
+            return asInterface(withRules(coating.value,
+                                         [&](const size_t index, const ExternalPoint & point) {
+                                             return frontCoatingRules(
+                                               point,
+                                               measuredAt(*this, index),
+                                               monolithicAt(substrate, index),
+                                               tolerances);
+                                         }),
+                               Side::Front);
         }
         const auto coating{
           deconstructPartBehind(bareSurfaceOf(substrate), substrate.bulk, generalTolerances)};
-        return asInterface(
-          withRules(coating.value, [&](const size_t index, const ExternalPoint & point) {
-              return coatingRules(
-                point, measuredAt(*this, index), monolithicAt(substrate, index), tolerances);
-          }));
+        return asInterface(withRules(coating.value,
+                                     [&](const size_t index, const ExternalPoint & point) {
+                                         return coatingRules(point,
+                                                             measuredAt(*this, index),
+                                                             monolithicAt(substrate, index),
+                                                             tolerances);
+                                     }),
+                           Side::Back);
     }
 
     WithDiagnostics<Bulk>
@@ -788,8 +807,16 @@ namespace CompoundProduct
       ExternalProperties::deconstructEmbeddedCoating(const Monolithic & front,
                                                      const Monolithic & back,
                                                      const Bulk & interlayer,
+                                                     const Side coatedPane,
                                                      const Tolerances & tolerances) const
     {
+        if(coatedPane == Side::Back)
+        {
+            // Seen from the back, the laminate has its coating on the front pane.
+            const auto seenFromBack{flipped().deconstructEmbeddedCoating(
+              back, front, interlayer, Side::Front, tolerances)};
+            return {.value = seenFromBack.value.flipped(), .diagnostics = seenFromBack.diagnostics};
+        }
         auto allSeries{seriesOf(*this, {&front, &back})};
         allSeries.push_back(&interlayer.tau);
         Helper::requireSameWavelengths(allSeries);
@@ -798,14 +825,15 @@ namespace CompoundProduct
                                                       interlayer,
                                                       paneBehindInterlayer(back),
                                                       withoutCorrection(tolerances))};
-        return asInterface(
-          withRules(coating.value, [&](const size_t index, const ExternalPoint & point) {
-              return embeddedCoatingRules(point,
-                                          monolithicAt(front, index),
-                                          monolithicAt(back, index),
-                                          interlayer.tau[index].value(),
-                                          tolerances);
-          }));
+        return asInterface(withRules(coating.value,
+                                     [&](const size_t index, const ExternalPoint & point) {
+                                         return embeddedCoatingRules(point,
+                                                                     monolithicAt(front, index),
+                                                                     monolithicAt(back, index),
+                                                                     interlayer.tau[index].value(),
+                                                                     tolerances);
+                                     }),
+                           Side::Back);
     }
 
     WithDiagnostics<Interface>

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -70,20 +71,53 @@ namespace CompoundProduct
         [[nodiscard]] Bulk atThickness(double newThickness) const;
     };
 
+    struct PlacedInterface;
+
+    //! \brief One side of an interface.
+    //!
+    //! t is the transmittance and r the reflectance of the interface for light that arrives at
+    //! this side.
+    struct InterfaceSide
+    {
+        FenestrationCommon::CSeries t;
+        FenestrationCommon::CSeries r;
+    };
+
     //! \brief Internal properties of one interface.
     //!
-    //! tf is the transmittance and rf the reflectance for light that travels from the front of
-    //! the product to the back. tb and rb are the same for light that travels in the opposite
+    //! front holds the transmittance and the reflectance for light that travels from the front
+    //! of the product to the back. back holds the same for light that travels in the opposite
     //! direction. Small letters are used for internal properties.
+    //!
+    //! coatedSide is the side of its substrate on which the interface lies, as the two sides
+    //! are given. Front means that the substrate is behind the interface, Back that
+    //! the substrate is in front of it. A deconstruction of a coating sets it. It is empty for
+    //! an interface that has no substrate side: a bare surface, an interface that does not
+    //! reflect, an interface between two thick layers, or values that are given directly.
     struct Interface
     {
-        FenestrationCommon::CSeries tf;
-        FenestrationCommon::CSeries tb;
-        FenestrationCommon::CSeries rf;
-        FenestrationCommon::CSeries rb;
+        InterfaceSide front;
+        InterfaceSide back;
+        std::optional<FenestrationCommon::Side> coatedSide{};
 
-        //! \brief The same interface seen from its other side.
+        //! \brief The same interface seen from its other side. The coated side is exchanged too.
         [[nodiscard]] Interface flipped() const;
+
+        //! \brief The same interface as it lies on the given side of its substrate.
+        //!
+        //! The interface is flipped if its coated side differs from the given side. An
+        //! interface without a coated side is returned as it is. The result is a
+        //! PlacedInterface, which an assembly does not place again.
+        [[nodiscard]] PlacedInterface applyTo(FenestrationCommon::Side side) const;
+    };
+
+    //! \brief An interface that the caller has placed on one side of its substrate.
+    //!
+    //! Result of Interface::applyTo. An assembly stores it as it is and does not place it
+    //! again.
+    struct PlacedInterface
+    {
+        Interface interface;
     };
 
     struct Monolithic;
@@ -186,7 +220,7 @@ namespace CompoundProduct
         //! \brief Internal properties of the coating of a coated pane.
         //!
         //! Result is oriented in the same way as the coating in the pane. For coating on the back
-        //! side, rf is the reflectance seen from the substrate.
+        //! side, front.r is the reflectance seen from the substrate. Its coated side is coatedSide.
         [[nodiscard]] WithDiagnostics<Interface>
           deconstructCoating(const Monolithic & substrate,
                              FenestrationCommon::Side coatedSide,
@@ -203,16 +237,23 @@ namespace CompoundProduct
                                 double thickness,
                                 const Tolerances & tolerances = {}) const;
 
-        //! \brief Internal properties of a coating that is placed between the front pane and the
+        //! \brief Internal properties of a coating that is placed between a pane and the
         //! interlayer of a laminate.
         //!
-        //! rf of the result is the reflectance seen from the front pane, rb is the reflectance
-        //! seen from the interlayer.
-        [[nodiscard]] WithDiagnostics<Interface>
-          deconstructEmbeddedCoating(const Monolithic & front,
-                                     const Monolithic & back,
-                                     const Bulk & interlayer,
-                                     const Tolerances & tolerances = {}) const;
+        //! coatedPane is the pane that carries the coating. For Front the coating lies between
+        //! the front pane and the interlayer, on the back side of the front pane, and its coated
+        //! side is Back. For Back the coating lies between the interlayer and the back pane, on
+        //! the front side of the back pane, and its coated side is Front.
+        //!
+        //! The result is oriented in the same way as the coating in the laminate: front.r is
+        //! the reflectance seen from the front of the laminate, back.r the reflectance seen from
+        //! its back.
+        [[nodiscard]] WithDiagnostics<Interface> deconstructEmbeddedCoating(
+          const Monolithic & front,
+          const Monolithic & back,
+          const Bulk & interlayer,
+          FenestrationCommon::Side coatedPane = FenestrationCommon::Side::Front,
+          const Tolerances & tolerances = {}) const;
 
         //! \brief Internal properties of the interface between two thick layers that are in
         //! direct contact (ISO 9050, B.5.2).

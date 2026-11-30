@@ -63,10 +63,10 @@ namespace
 
     Interface coating()
     {
-        return {.tf = series(wavelengths, {0.2, 0.5, 0.6, 0.3}),
-                .tb = series(wavelengths, {0.18, 0.45, 0.55, 0.35}),
-                .rf = series(wavelengths, {0.4, 0.1, 0.2, 0.5}),
-                .rb = series(wavelengths, {0.35, 0.3, 0.25, 0.45})};
+        return {.front = {.t = series(wavelengths, {0.2, 0.5, 0.6, 0.3}),
+                          .r = series(wavelengths, {0.4, 0.1, 0.2, 0.5})},
+                .back = {.t = series(wavelengths, {0.18, 0.45, 0.55, 0.35}),
+                         .r = series(wavelengths, {0.35, 0.3, 0.25, 0.45})}};
     }
 
     Assembly bareSurfaceOf(const Monolithic & monolithic)
@@ -78,14 +78,14 @@ namespace
     Assembly frontPane()
     {
         return bareSurfaceOf(frontGlass())
-          .add(bulkOf(frontGlass()), nonReflectingInterface(wavelengths));
+          .append(bulkOf(frontGlass()), nonReflectingInterface(wavelengths));
     }
 
     // Back pane of a laminate: non-reflecting interface to the interlayer, glass, bare surface.
     Assembly backPane()
     {
         return Assembly(nonReflectingInterface(wavelengths))
-          .add(bulkOf(backGlass()), uncoatedInterface(backGlass()));
+          .append(bulkOf(backGlass()), uncoatedInterface(backGlass()));
     }
 
     double largestDifference(const CSeries & first, const CSeries & second)
@@ -113,10 +113,10 @@ namespace
     //! consists of one interface.
     double largestDifference(const Interface & layerInterface, const ExternalProperties & part)
     {
-        return std::max({largestDifference(layerInterface.tf, part.Tf),
-                         largestDifference(layerInterface.tb, part.Tb),
-                         largestDifference(layerInterface.rf, part.Rf),
-                         largestDifference(layerInterface.rb, part.Rb)});
+        return std::max({largestDifference(layerInterface.front.t, part.Tf),
+                         largestDifference(layerInterface.back.t, part.Tb),
+                         largestDifference(layerInterface.front.r, part.Rf),
+                         largestDifference(layerInterface.back.r, part.Rb)});
     }
 
     std::string scientific(const double value)
@@ -143,7 +143,7 @@ TEST(CompoundProductEquivalence, CoatingOnBackIsThePartBehindTheBareSurface)
 {
     const auto substrate{frontGlass()};
     const auto measured{
-      bareSurfaceOf(substrate).add(bulkOf(substrate), coating()).externalProperties()};
+      bareSurfaceOf(substrate).append(bulkOf(substrate), coating()).externalProperties()};
 
     const auto caseResult{measured.deconstructCoating(substrate, Side::Back)};
     const auto generalResult{
@@ -158,8 +158,9 @@ TEST(CompoundProductEquivalence, CoatingOnBackIsThePartBehindTheBareSurface)
 TEST(CompoundProductEquivalence, CoatingOnFrontIsThePartInFrontOfTheBareSurface)
 {
     const auto substrate{frontGlass()};
-    const auto measured{
-      Assembly(coating()).add(bulkOf(substrate), uncoatedInterface(substrate)).externalProperties()};
+    const auto measured{Assembly(coating())
+                          .append(bulkOf(substrate), uncoatedInterface(substrate))
+                          .externalProperties()};
 
     const auto caseResult{measured.deconstructCoating(substrate, Side::Front)};
     const auto generalResult{
@@ -173,7 +174,7 @@ TEST(CompoundProductEquivalence, CoatingOnFrontIsThePartInFrontOfTheBareSurface)
 // Each pane is a known part that ends with a non-reflecting interface towards the interlayer.
 TEST(CompoundProductEquivalence, InterlayerIsTheBulkBetweenTwoPanes)
 {
-    const auto measured{frontPane().add(interlayer(), backPane()).externalProperties()};
+    const auto measured{frontPane().append(interlayer(), backPane()).externalProperties()};
 
     const auto caseResult{measured.deconstructInterlayer(frontGlass(), backGlass(), InterlayerThickness)};
     const auto generalResult{measured.deconstructBulk(frontPane(), backPane(), InterlayerThickness)};
@@ -190,8 +191,8 @@ TEST(CompoundProductEquivalence, InterlayerIsTheBulkBetweenTwoPanes)
 TEST(CompoundProductEquivalence, EmbeddedCoatingIsTheInterfaceBetweenFrontSurfaceAndBackPane)
 {
     const auto measured{bareSurfaceOf(frontGlass())
-                          .add(bulkOf(frontGlass()), coating())
-                          .add(interlayer(), backPane())
+                          .append(bulkOf(frontGlass()), coating())
+                          .append(interlayer(), backPane())
                           .externalProperties()};
 
     const auto caseResult{
@@ -208,8 +209,8 @@ TEST(CompoundProductEquivalence, EmbeddedCoatingIsTheInterfaceBetweenFrontSurfac
 TEST(CompoundProductEquivalence, DoubleMonolithicIsTheInterfaceBetweenTwoBareSurfaces)
 {
     const auto measured{bareSurfaceOf(frontGlass())
-                          .add(bulkOf(frontGlass()), coating())
-                          .add(bulkOf(backGlass()), uncoatedInterface(backGlass()))
+                          .append(bulkOf(frontGlass()), coating())
+                          .append(bulkOf(backGlass()), uncoatedInterface(backGlass()))
                           .externalProperties()};
 
     const auto caseResult{measured.deconstructDoubleMonolithic(frontGlass(), backGlass())};
@@ -232,7 +233,7 @@ TEST(CompoundProductEquivalence, DoubleMonolithicIsTheInterfaceBetweenTwoBareSur
 // warning UnphysicalClamped is raised. The results are compared without that correction.
 TEST(CompoundProductEquivalence, BulkBetweenTwoPanesIsAnInterfaceThatDoesNotReflect)
 {
-    const auto measured{frontPane().add(interlayer(), backPane()).externalProperties()};
+    const auto measured{frontPane().append(interlayer(), backPane()).externalProperties()};
     const Tolerances withoutCorrection{.clampToPhysical = false};
 
     const auto asPart{measured.deconstructPartInTheMiddle(frontPane(),
@@ -250,10 +251,8 @@ TEST(CompoundProductEquivalence, BulkBetweenTwoPanesIsAnInterfaceThatDoesNotRefl
     const auto asBulk{measured.deconstructBulk(frontPane(), backPane(), InterlayerThickness)};
 
     const auto & tau{asBulk.value.tau};
-    const Interface expected{.tf = tau,
-                             .tb = tau,
-                             .rf = series(wavelengths, {0.0, 0.0, 0.0, 0.0}),
-                             .rb = series(wavelengths, {0.0, 0.0, 0.0, 0.0})};
+    const Interface expected{.front = {.t = tau, .r = series(wavelengths, {0.0, 0.0, 0.0, 0.0})},
+                             .back = {.t = tau, .r = series(wavelengths, {0.0, 0.0, 0.0, 0.0})}};
     EXPECT_TRUE(asPart.diagnostics.empty());
     EXPECT_TRUE(asBulk.diagnostics.empty());
     expectNoDifference(largestDifference(expected, asPart.value));
@@ -276,16 +275,16 @@ namespace
 
     Interface coatingAtTwoWavelengths()
     {
-        return {.tf = series(twoWavelengths, {0.5, 0.3}),
-                .tb = series(twoWavelengths, {0.45, 0.35}),
-                .rf = series(twoWavelengths, {0.1, 0.5}),
-                .rb = series(twoWavelengths, {0.3, 0.45})};
+        return {.front = {.t = series(twoWavelengths, {0.5, 0.3}),
+                          .r = series(twoWavelengths, {0.1, 0.5})},
+                .back = {.t = series(twoWavelengths, {0.45, 0.35}),
+                         .r = series(twoWavelengths, {0.3, 0.45})}};
     }
 
     ExternalProperties coatedOnBack(const Monolithic & substrate)
     {
         return bareSurfaceOf(substrate)
-          .add(bulkOf(substrate), coatingAtTwoWavelengths())
+          .append(bulkOf(substrate), coatingAtTwoWavelengths())
           .externalProperties();
     }
 }   // namespace
@@ -304,10 +303,10 @@ TEST(CompoundProductCaseRules, CoatingOnOpaqueSubstrate)
 
     ASSERT_EQ(caseResult.diagnostics.size(), 1U);
     EXPECT_TRUE(hasWarning(caseResult.diagnostics, 2.5, Warning::OpaqueSubstrate));
-    expectNear(caseResult.value.tf, {0.5, 0.0}, Tolerance);
-    expectNear(caseResult.value.tb, {0.45, 0.0}, Tolerance);
-    expectNear(caseResult.value.rf, {0.1, 1.0}, Tolerance);
-    expectNear(caseResult.value.rb, {0.3, 0.45}, Tolerance);
+    expectNear(caseResult.value.front.t, {0.5, 0.0}, Tolerance);
+    expectNear(caseResult.value.back.t, {0.45, 0.0}, Tolerance);
+    expectNear(caseResult.value.front.r, {0.1, 1.0}, Tolerance);
+    expectNear(caseResult.value.back.r, {0.3, 0.45}, Tolerance);
 
     ASSERT_EQ(generalResult.diagnostics.size(), 1U);
     EXPECT_TRUE(hasWarning(generalResult.diagnostics, 2.5, Warning::OpaqueLayer));
@@ -342,9 +341,9 @@ TEST(CompoundProductCaseRules, InterlayerBetweenPanesBelowSensitivityThreshold)
     const auto glass{glassWith(0.2)};
     const Bulk interlayerBulk{.tau = series(twoWavelengths, {0.97, 0.8}), .thickness = InterlayerThickness};
     const auto front{
-      bareSurfaceOf(glass).add(bulkOf(glass), nonReflectingInterface(twoWavelengths))};
+      bareSurfaceOf(glass).append(bulkOf(glass), nonReflectingInterface(twoWavelengths))};
     const auto back{front.flipped()};
-    const auto measured{front.add(interlayerBulk, back).externalProperties()};
+    const auto measured{front.append(interlayerBulk, back).externalProperties()};
 
     const auto caseResult{measured.deconstructInterlayer(glass, glass, InterlayerThickness)};
     const auto generalResult{measured.deconstructBulk(front, back, InterlayerThickness)};
@@ -366,10 +365,10 @@ TEST(CompoundProductCaseRules, EmbeddedCoatingBehindOpaqueFrontGlass)
     const auto back{glassWith(0.8)};
     const Bulk interlayerBulk{.tau = series(twoWavelengths, {0.97, 0.8}), .thickness = InterlayerThickness};
     const auto backPart{Assembly(nonReflectingInterface(twoWavelengths))
-                          .add(bulkOf(back), uncoatedInterface(back))};
+                          .append(bulkOf(back), uncoatedInterface(back))};
     const auto measured{bareSurfaceOf(front)
-                          .add(bulkOf(front), coatingAtTwoWavelengths())
-                          .add(interlayerBulk, backPart)
+                          .append(bulkOf(front), coatingAtTwoWavelengths())
+                          .append(interlayerBulk, backPart)
                           .externalProperties()};
 
     const auto caseResult{measured.deconstructEmbeddedCoating(front, back, interlayerBulk)};
@@ -378,10 +377,10 @@ TEST(CompoundProductCaseRules, EmbeddedCoatingBehindOpaqueFrontGlass)
 
     ASSERT_EQ(caseResult.diagnostics.size(), 1U);
     EXPECT_TRUE(hasWarning(caseResult.diagnostics, 2.5, Warning::OpaqueLayer));
-    expectNear(caseResult.value.tf, {0.5, 0.0}, Tolerance);
-    expectNear(caseResult.value.tb, {0.45, 0.0}, Tolerance);
-    expectNear(caseResult.value.rf, {0.1, 0.0}, Tolerance);
-    expectNear(caseResult.value.rb, {0.3, 0.0}, Tolerance);
+    expectNear(caseResult.value.front.t, {0.5, 0.0}, Tolerance);
+    expectNear(caseResult.value.back.t, {0.45, 0.0}, Tolerance);
+    expectNear(caseResult.value.front.r, {0.1, 0.0}, Tolerance);
+    expectNear(caseResult.value.back.r, {0.3, 0.0}, Tolerance);
     ASSERT_EQ(generalResult.diagnostics.size(), 1U);
     EXPECT_TRUE(hasWarning(generalResult.diagnostics, 2.5, Warning::OpaqueLayer));
     expectNoDifference(largestDifference(caseResult.value, generalResult.value));
@@ -423,21 +422,22 @@ namespace
         const auto reflectance{series(wavelengths, std::vector<double>(4U, InterfaceReflectance))};
         const auto transmittance{
           series(wavelengths, std::vector<double>(4U, 1.0 - InterfaceReflectance))};
-        return {.tf = transmittance, .tb = transmittance, .rf = reflectance, .rb = reflectance};
+        return {.front = {.t = transmittance, .r = reflectance},
+                .back = {.t = transmittance, .r = reflectance}};
     }
 
     // True value. The part in the middle: interface, interlayer, interface.
     Assembly interlayerWithItsInterfaces()
     {
-        return Assembly(glassToInterlayer()).add(interlayer(), glassToInterlayer());
+        return Assembly(glassToInterlayer()).append(interlayer(), glassToInterlayer());
     }
 
     // Input. The laminate as a measurement gives it.
     ExternalProperties laminateWithReflectingInterlayerInterfaces()
     {
         return bareSurfaceOf(frontGlass())
-          .add(bulkOf(frontGlass()), interlayerWithItsInterfaces())
-          .add(bulkOf(backGlass()), uncoatedInterface(backGlass()))
+          .append(bulkOf(frontGlass()), interlayerWithItsInterfaces())
+          .append(bulkOf(backGlass()), uncoatedInterface(backGlass()))
           .externalProperties();
     }
 

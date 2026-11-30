@@ -9,6 +9,7 @@
 #include "SeriesUtilities.hpp"
 
 using FenestrationCommon::CSeries;
+using FenestrationCommon::Side;
 
 namespace CompoundProduct
 {
@@ -26,17 +27,17 @@ namespace CompoundProduct
         [[nodiscard]] PointProperties interfaceAt(const Interface & layerInterface,
                                                   const size_t index)
         {
-            return {.Tf = layerInterface.tf[index].value(),
-                    .Tb = layerInterface.tb[index].value(),
-                    .Rf = layerInterface.rf[index].value(),
-                    .Rb = layerInterface.rb[index].value()};
+            return {.Tf = layerInterface.front.t[index].value(),
+                    .Tb = layerInterface.back.t[index].value(),
+                    .Rf = layerInterface.front.r[index].value(),
+                    .Rb = layerInterface.back.r[index].value()};
         }
 
         //! Adds one bulk layer and the part "back" behind it to the part "front". The result is
         //! one part.
-        [[nodiscard]] PointProperties add(const PointProperties & front,
-                                          const double internalTransmittance,
-                                          const PointProperties & back)
+        [[nodiscard]] PointProperties append(const PointProperties & front,
+                                             const double internalTransmittance,
+                                             const PointProperties & back)
         {
             const auto tauSquared{internalTransmittance * internalTransmittance};
             const auto denominator{
@@ -65,16 +66,18 @@ namespace CompoundProduct
               segments.end(),
               interfaceAt(front, index),
               [&](const PointProperties & soFar, const Assembly::Segment & segment) {
-                  return add(soFar,
-                             segment.bulk.tau[index].value(),
-                             interfaceAt(segment.backInterface, index));
+                  return append(soFar,
+                                segment.bulk.tau[index].value(),
+                                interfaceAt(segment.backInterface, index));
               });
         }
 
         [[nodiscard]] std::vector<const CSeries *> seriesOf(const Interface & layerInterface)
         {
-            return {
-              &layerInterface.tf, &layerInterface.tb, &layerInterface.rf, &layerInterface.rb};
+            return {&layerInterface.front.t,
+                    &layerInterface.back.t,
+                    &layerInterface.front.r,
+                    &layerInterface.back.r};
         }
 
         [[nodiscard]] std::vector<const CSeries *> allSeries(const Interface & front,
@@ -93,7 +96,7 @@ namespace CompoundProduct
                                                    const Segments & segments)
         {
             Helper::requireSameWavelengths(allSeries(front, segments));
-            const auto wavelengths{front.tf.getXArray()};
+            const auto wavelengths{front.front.t.getXArray()};
             std::vector<PointProperties> points(wavelengths.size());
             std::ranges::transform(std::views::iota(size_t{0}, wavelengths.size()),
                                    points.begin(),
@@ -114,7 +117,7 @@ namespace CompoundProduct
         //! external properties of the part.
         [[nodiscard]] Interface asInterface(const ExternalProperties & part)
         {
-            return {.tf = part.Tf, .tb = part.Tb, .rf = part.Rf, .rb = part.Rb};
+            return {.front = {.t = part.Tf, .r = part.Rf}, .back = {.t = part.Tb, .r = part.Rb}};
         }
 
         //! The interface in front of the bulk layer of the segment with the given index.
@@ -125,23 +128,33 @@ namespace CompoundProduct
         }
     }   // namespace
 
-    Assembly::Assembly(const Interface & frontPart) : m_Front{frontPart}
+    Assembly::Assembly(const Interface & frontPart) : Assembly{frontPart.applyTo(Side::Front)}
+    {}
+
+    Assembly::Assembly(const PlacedInterface & frontPart) : m_Front{frontPart.interface}
     {}
 
     Assembly::Assembly(const ExternalProperties & frontPart) : m_Front{asInterface(frontPart)}
     {}
 
-    Assembly Assembly::add(const Bulk & bulk, const Interface & part) const
+    Assembly Assembly::append(const Bulk & bulk, const Interface & part) const
     {
-        return add(bulk, Assembly{part});
+        return append(bulk, part.applyTo(Side::Back));
     }
 
-    Assembly Assembly::add(const Bulk & bulk, const ExternalProperties & part) const
+    Assembly Assembly::append(const Bulk & bulk, const PlacedInterface & part) const
     {
-        return add(bulk, Assembly{part});
+        auto result{*this};
+        result.m_Segments.push_back({.bulk = bulk, .backInterface = part.interface});
+        return result;
     }
 
-    Assembly Assembly::add(const Bulk & bulk, const Assembly & part) const
+    Assembly Assembly::append(const Bulk & bulk, const ExternalProperties & part) const
+    {
+        return append(bulk, Assembly{part});
+    }
+
+    Assembly Assembly::append(const Bulk & bulk, const Assembly & part) const
     {
         auto result{*this};
         result.m_Segments.push_back({.bulk = bulk, .backInterface = part.m_Front});
@@ -153,8 +166,10 @@ namespace CompoundProduct
     //! interface that was in front of it.
     Assembly Assembly::flipped() const
     {
-        Assembly result{m_Segments.empty() ? m_Front.flipped()
-                                           : m_Segments.back().backInterface.flipped()};
+        auto result{*this};
+        result.m_Front =
+          m_Segments.empty() ? m_Front.flipped() : m_Segments.back().backInterface.flipped();
+        result.m_Segments.clear();
         for(const auto index : std::views::iota(size_t{0}, m_Segments.size()) | std::views::reverse)
         {
             result.m_Segments.push_back(
@@ -184,15 +199,30 @@ namespace CompoundProduct
         const auto constant{[&](const double value) {
             return Helper::makeSeries(wavelengths, [=](const size_t) { return value; });
         }};
-        return {.tf = constant(1.0),
-                .tb = constant(1.0),
-                .rf = constant(0.0),
-                .rb = constant(0.0)};
+        return {.front = {.t = constant(1.0), .r = constant(0.0)},
+                .back = {.t = constant(1.0), .r = constant(0.0)}};
     }
+
+    namespace
+    {
+        [[nodiscard]] Side otherSide(const Side side)
+        {
+            return side == Side::Front ? Side::Back : Side::Front;
+        }
+    }   // namespace
 
     Interface Interface::flipped() const
     {
-        return {.tf = tb, .tb = tf, .rf = rb, .rb = rf};
+        return {.front = back,
+                .back = front,
+                .coatedSide = coatedSide.has_value() ? std::optional{otherSide(coatedSide.value())}
+                                                     : std::nullopt};
+    }
+
+    PlacedInterface Interface::applyTo(const Side side) const
+    {
+        return {.interface =
+                  coatedSide.has_value() && coatedSide.value() != side ? flipped() : *this};
     }
 
     ExternalProperties ExternalProperties::flipped() const

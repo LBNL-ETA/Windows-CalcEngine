@@ -53,10 +53,10 @@ namespace CompoundProductTest
                            const CompoundProduct::Interface & expected,
                            const double tolerance)
     {
-        expectNear(actual.tf, expected.tf, tolerance);
-        expectNear(actual.tb, expected.tb, tolerance);
-        expectNear(actual.rf, expected.rf, tolerance);
-        expectNear(actual.rb, expected.rb, tolerance);
+        expectNear(actual.front.t, expected.front.t, tolerance);
+        expectNear(actual.back.t, expected.back.t, tolerance);
+        expectNear(actual.front.r, expected.front.r, tolerance);
+        expectNear(actual.back.r, expected.back.r, tolerance);
     }
 
     inline void expectNear(const CompoundProduct::ExternalProperties & actual,

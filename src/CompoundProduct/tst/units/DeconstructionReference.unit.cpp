@@ -109,7 +109,7 @@ TEST(CompoundProductReference, Coating)
     const auto result{coated().deconstructCoating(glass(), Side::Back, noTolerances())};
 
     EXPECT_TRUE(result.diagnostics.empty());
-    expectNear(result.value.tf,
+    expectNear(result.value.front.t,
                {0.004630088170958243,
                 0.01658043287962344,
                 0.35585801667909017,
@@ -117,7 +117,7 @@ TEST(CompoundProductReference, Coating)
                 0.005324501462207354,
                 0.0010561628636654079},
                Tolerance);
-    expectNear(result.value.rf,
+    expectNear(result.value.front.r,
                {4.851706169980125,
                 0.9788959726713669,
                 0.27935015832964183,
@@ -125,7 +125,7 @@ TEST(CompoundProductReference, Coating)
                 1.0526731237242772,
                 1.082893696756826},
                Tolerance);
-    expectNear(result.value.rb,
+    expectNear(result.value.back.r,
                {0.05999994214394423,
                 0.08399514823891294,
                 0.2242728377537766,
@@ -150,11 +150,11 @@ TEST(CompoundProductReference, Interlayer)
 TEST(CompoundProductReference, EmbeddedCoating)
 {
     const auto result{laminateWithEmbeddedCoating().deconstructEmbeddedCoating(
-      glass(), glass(), interlayer(), noTolerances())};
+      glass(), glass(), interlayer(), Side::Front, noTolerances())};
 
     // Reflectance on the interlayer side is 17 and 63 at the first two wavelengths, where the
     // laminate is opaque. Comparison there is relative to the size of the number.
-    expectNear(result.value.tf,
+    expectNear(result.value.front.t,
                {0.6662455635617535,
                 0.499025315004059,
                 0.3555399988619099,
@@ -162,7 +162,7 @@ TEST(CompoundProductReference, EmbeddedCoating)
                 0.0058088685500785366,
                 0.0},
                Tolerance);
-    expectNear(result.value.rf,
+    expectNear(result.value.front.r,
                {0.16255442535381898,
                 0.10001120922756838,
                 0.21554319595457888,
@@ -170,7 +170,7 @@ TEST(CompoundProductReference, EmbeddedCoating)
                 0.8848601427193691,
                 0.946110787527845},
                Tolerance);
-    expectNear(result.value.rb,
+    expectNear(result.value.back.r,
                {17.12119251941439,
                 62.70525331305453,
                 0.3061845187143756,
@@ -187,14 +187,10 @@ TEST(CompoundProductReference, DoubleMonolithicISO9050Example)
                                       .Tb = series(single, {0.269229}),
                                       .Rf = series(single, {0.242135}),
                                       .Rb = series(single, {0.236891})};
-    const Interface frontSurface{.tf = series(single, {0.6}),
-                                 .tb = series(single, {0.6}),
-                                 .rf = series(single, {0.2}),
-                                 .rb = series(single, {0.15})};
-    const Interface backSurface{.tf = series(single, {0.66}),
-                                .tb = series(single, {0.66}),
-                                .rf = series(single, {0.12}),
-                                .rb = series(single, {0.18})};
+    const Interface frontSurface{.front = {.t = series(single, {0.6}), .r = series(single, {0.2})},
+                                 .back = {.t = series(single, {0.6}), .r = series(single, {0.15})}};
+    const Interface backSurface{.front = {.t = series(single, {0.66}), .r = series(single, {0.12})},
+                                .back = {.t = series(single, {0.66}), .r = series(single, {0.18})}};
 
     const auto result{
       measured.deconstructDoubleMonolithic(frontSurface,
@@ -203,10 +199,10 @@ TEST(CompoundProductReference, DoubleMonolithicISO9050Example)
                                   Bulk{.tau = series(single, {0.83}), .thickness = GlassThickness})};
 
     EXPECT_TRUE(result.diagnostics.empty());
-    expectNear(result.value.tf, {0.85}, 1e-5);
-    expectNear(result.value.tb, {0.85}, 1e-5);
-    expectNear(result.value.rf, {0.07}, 1e-5);
-    expectNear(result.value.rb, {0.09}, 1e-5);
+    expectNear(result.value.front.t, {0.85}, 1e-5);
+    expectNear(result.value.back.t, {0.85}, 1e-5);
+    expectNear(result.value.front.r, {0.07}, 1e-5);
+    expectNear(result.value.back.r, {0.09}, 1e-5);
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -227,12 +223,12 @@ TEST(CompoundProductDiagnostics, CoatingBehindWeaklyTransmittingSubstrate)
     EXPECT_FALSE(
       hasWarning(result.diagnostics, 0.550, Warning::InsensitiveCoatingSubstrateSide));
 
-    for(const auto & point : result.value.rf)
+    for(const auto & point : result.value.front.r)
     {
         EXPECT_GE(point.value(), 0.0);
         EXPECT_LE(point.value(), 1.0);
     }
-    EXPECT_NEAR(result.value.rf[3].value(), 0.020392120836534217, 1e-6);
+    EXPECT_NEAR(result.value.front.r[3].value(), 0.020392120836534217, 1e-6);
 }
 
 TEST(CompoundProductDiagnostics, OpaqueMonolithic)
@@ -266,8 +262,8 @@ TEST(CompoundProductDiagnostics, OpaqueSubstrateUnderCoating)
     const auto result{measured.deconstructCoating(opaque, Side::Back)};
 
     EXPECT_TRUE(hasWarning(result.diagnostics, 0.3, Warning::OpaqueSubstrate));
-    EXPECT_NEAR(result.value.tf[0].value(), 0.0, 1e-12);
-    EXPECT_NEAR(result.value.rb[0].value(), 0.4, 1e-12);
+    EXPECT_NEAR(result.value.front.t[0].value(), 0.0, 1e-12);
+    EXPECT_NEAR(result.value.back.r[0].value(), 0.4, 1e-12);
 }
 
 TEST(CompoundProductDiagnostics, OpaqueLaminate)
