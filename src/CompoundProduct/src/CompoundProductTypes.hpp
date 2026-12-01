@@ -14,6 +14,9 @@ namespace CompoundProduct
         OpaqueSubstrate,
         NoData,
         UnphysicalClamped,
+        UnphysicalCoatingClamped,
+        UnphysicalEmbeddedCoatingClamped,
+        UnphysicalInterlayerClamped,
         InsensitiveCoatingSubstrateSide,
         InsensitiveCoatingInterlayerSide,
         InsensitiveInterlayer
@@ -54,15 +57,32 @@ namespace CompoundProduct
         Average
     };
 
+    //! \brief Kind of material on one side of an interface.
+    //!
+    //! The properties of an interface depend on the two media that it separates. A coating
+    //! between glass and air and the same coating between glass and PVB are two different
+    //! interfaces.
+    enum class Medium
+    {
+        Air,
+        Glass,
+        PVB
+    };
+
     //! \brief Bulk material between two interfaces.
     //!
     //! tau is the internal transmittance for one pass through the layer. thickness is the
     //! thickness of the layer for which tau holds. Its unit is free, but a new thickness must
-    //! be given in the same unit. Construction and deconstruction use tau only.
+    //! be given in the same unit. The equations of construction and deconstruction use tau
+    //! only.
+    //!
+    //! medium is the kind of material of the layer. An interface next to the layer must have
+    //! the same medium on the side that touches it. A layer without a medium is not checked.
     struct Bulk
     {
         FenestrationCommon::CSeries tau;
         double thickness;
+        std::optional<Medium> medium{};
 
         //! \brief The same material at another thickness.
         //!
@@ -71,16 +91,16 @@ namespace CompoundProduct
         [[nodiscard]] Bulk atThickness(double newThickness) const;
     };
 
-    struct PlacedInterface;
-
     //! \brief One side of an interface.
     //!
     //! t is the transmittance and r the reflectance of the interface for light that arrives at
-    //! this side.
+    //! this side. medium is the medium that touches this side, the one from which that light
+    //! arrives. A side without a medium is not checked.
     struct InterfaceSide
     {
         FenestrationCommon::CSeries t;
         FenestrationCommon::CSeries r;
+        std::optional<Medium> medium{};
     };
 
     //! \brief Internal properties of one interface.
@@ -89,35 +109,16 @@ namespace CompoundProduct
     //! of the product to the back. back holds the same for light that travels in the opposite
     //! direction. Small letters are used for internal properties.
     //!
-    //! coatedSide is the side of its substrate on which the interface lies, as the two sides
-    //! are given. Front means that the substrate is behind the interface, Back that
-    //! the substrate is in front of it. A deconstruction of a coating sets it. It is empty for
-    //! an interface that has no substrate side: a bare surface, an interface that does not
-    //! reflect, an interface between two thick layers, or values that are given directly.
+    //! Each side holds the medium that touches it. An interface can be used only between the
+    //! two media between which it was determined. An assembly turns an interface so that its
+    //! media match the bulk layers next to it (see Assembly).
     struct Interface
     {
         InterfaceSide front;
         InterfaceSide back;
-        std::optional<FenestrationCommon::Side> coatedSide{};
 
-        //! \brief The same interface seen from its other side. The coated side is exchanged too.
+        //! \brief The same interface seen from its other side. The two sides are exchanged.
         [[nodiscard]] Interface flipped() const;
-
-        //! \brief The same interface as it lies on the given side of its substrate.
-        //!
-        //! The interface is flipped if its coated side differs from the given side. An
-        //! interface without a coated side is returned as it is. The result is a
-        //! PlacedInterface, which an assembly does not place again.
-        [[nodiscard]] PlacedInterface applyTo(FenestrationCommon::Side side) const;
-    };
-
-    //! \brief An interface that the caller has placed on one side of its substrate.
-    //!
-    //! Result of Interface::applyTo. An assembly stores it as it is and does not place it
-    //! again.
-    struct PlacedInterface
-    {
-        Interface interface;
     };
 
     struct Monolithic;
@@ -191,11 +192,13 @@ namespace CompoundProduct
         //!
         //! Only the two transmittances of the product are used. Each of them gives one equation
         //! for the same unknown, and the mean of the two equations is solved. thickness is the
-        //! thickness of the bulk layer in the product. It is stored in the result.
+        //! thickness of the bulk layer in the product and medium is its medium. Both are stored
+        //! in the result.
         [[nodiscard]] WithDiagnostics<Bulk>
           deconstructBulk(const Assembly & frontPart,
                           const Assembly & backPart,
                           double thickness,
+                          Medium medium,
                           const Tolerances & tolerances = {}) const;
 
         //! \brief Internal properties of a part that consists of two equal interfaces with a
@@ -205,7 +208,7 @@ namespace CompoundProduct
         //! case of the sources. This is the only deconstruction that needs no known part. A
         //! calculation that starts from measurements alone starts with it. thickness is the
         //! thickness of the bulk layer, for a pane the thickness of the pane. It is stored in
-        //! the result.
+        //! the result. The medium of the bulk layer in the result is Glass.
         [[nodiscard]] WithDiagnostics<Monolithic>
           deconstructMonolithic(double thickness,
                                 ReflectanceChoice choice = ReflectanceChoice::Average,
@@ -220,7 +223,8 @@ namespace CompoundProduct
         //! \brief Internal properties of the coating of a coated pane.
         //!
         //! Result is oriented in the same way as the coating in the pane. For coating on the back
-        //! side, front.r is the reflectance seen from the substrate. Its coated side is coatedSide.
+        //! side, front.r is the reflectance seen from the substrate. Its two media are the
+        //! medium of the substrate and Air.
         [[nodiscard]] WithDiagnostics<Interface>
           deconstructCoating(const Monolithic & substrate,
                              FenestrationCommon::Side coatedSide,
@@ -230,7 +234,7 @@ namespace CompoundProduct
         //!
         //! It is assumed that there is no reflection between the interlayer and the panes.
         //! thickness is the thickness of the interlayer in the laminate. It is stored in the
-        //! result.
+        //! result. The medium of the result is PVB.
         [[nodiscard]] WithDiagnostics<Bulk>
           deconstructInterlayer(const Monolithic & front,
                                 const Monolithic & back,
@@ -241,9 +245,9 @@ namespace CompoundProduct
         //! interlayer of a laminate.
         //!
         //! coatedPane is the pane that carries the coating. For Front the coating lies between
-        //! the front pane and the interlayer, on the back side of the front pane, and its coated
-        //! side is Back. For Back the coating lies between the interlayer and the back pane, on
-        //! the front side of the back pane, and its coated side is Front.
+        //! the front pane and the interlayer. For Back the coating lies between the interlayer
+        //! and the back pane. The two media of the result are the medium of that pane and the
+        //! medium of the interlayer.
         //!
         //! The result is oriented in the same way as the coating in the laminate: front.r is
         //! the reflectance seen from the front of the laminate, back.r the reflectance seen from
@@ -260,7 +264,8 @@ namespace CompoundProduct
         //!
         //! frontSurface is the interface between air and the front layer, backSurface the
         //! interface between the back layer and air. Both may absorb and may have different
-        //! reflectances on their two sides.
+        //! reflectances on their two sides. The two media of the result are the media of the two
+        //! layers.
         [[nodiscard]] WithDiagnostics<Interface>
           deconstructDoubleMonolithic(const Interface & frontSurface,
                                       const Bulk & frontBulk,

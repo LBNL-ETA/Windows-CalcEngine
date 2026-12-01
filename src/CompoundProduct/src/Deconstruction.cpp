@@ -75,21 +75,27 @@ namespace CompoundProduct
             return result;
         }
 
-        [[nodiscard]] PointResult<double> physical(const double value,
-                                                   const std::vector<Warning> & warnings,
-                                                   const Tolerances & tolerances)
+        //! The value inside the range from 0 to 1. "clamped" is the warning that is given when
+        //! the value had to be changed. Each case of Optics 5.1 has its own warning.
+        [[nodiscard]] PointResult<double>
+          physical(const double value,
+                   const std::vector<Warning> & warnings,
+                   const Tolerances & tolerances,
+                   const Warning clamped = Warning::UnphysicalClamped)
         {
             if(!tolerances.clampToPhysical || Helper::isPhysical(value))
             {
                 return {.value = value, .warnings = warnings};
             }
             return {.value = std::clamp(value, 0.0, 1.0),
-                    .warnings = appended(warnings, true, Warning::UnphysicalClamped)};
+                    .warnings = appended(warnings, true, clamped)};
         }
 
-        [[nodiscard]] PointResult<ExternalPoint> physical(const ExternalPoint & point,
-                                                           const std::vector<Warning> & warnings,
-                                                           const Tolerances & tolerances)
+        [[nodiscard]] PointResult<ExternalPoint>
+          physical(const ExternalPoint & point,
+                   const std::vector<Warning> & warnings,
+                   const Tolerances & tolerances,
+                   const Warning clamped = Warning::UnphysicalClamped)
         {
             const auto allPhysical{Helper::isPhysical(point.Tf)
                                    && Helper::isPhysical(point.Tb)
@@ -103,7 +109,7 @@ namespace CompoundProduct
                               .Tb = std::clamp(point.Tb, 0.0, 1.0),
                               .Rf = std::clamp(point.Rf, 0.0, 1.0),
                               .Rb = std::clamp(point.Rb, 0.0, 1.0)},
-                    .warnings = appended(warnings, true, Warning::UnphysicalClamped)};
+                    .warnings = appended(warnings, true, clamped)};
         }
 
         //! True if both properties of the monolithic are zero, which means that there is no data.
@@ -328,7 +334,8 @@ namespace CompoundProduct
             const auto insensitive{substrate.tau < tol.sensitivityThreshold};
             return physical(general,
                             appended({}, insensitive, Warning::InsensitiveCoatingSubstrateSide),
-                            tol);
+                            tol,
+                            Warning::UnphysicalCoatingClamped);
         }
 
         [[nodiscard]] PointResult<ExternalPoint>
@@ -367,8 +374,10 @@ namespace CompoundProduct
                 return {.value = 0.0, .warnings = {Warning::InsensitiveInterlayer}};
             }
             const auto insensitive{std::sqrt(panes) < tol.interlayerSensitivityThreshold};
-            return physical(
-              general, appended({}, insensitive, Warning::InsensitiveInterlayer), tol);
+            return physical(general,
+                            appended({}, insensitive, Warning::InsensitiveInterlayer),
+                            tol,
+                            Warning::UnphysicalInterlayerClamped);
         }
 
         //! Values that cannot be determined from the measurement are set to zero.
@@ -409,8 +418,10 @@ namespace CompoundProduct
               appended(appended({}, interlayerSide, Warning::InsensitiveCoatingInterlayerSide),
                        substrateSide,
                        Warning::InsensitiveCoatingSubstrateSide)};
-            return physical(
-              withoutInsensitive(general, interlayerSide, substrateSide), warnings, tol);
+            return physical(withoutInsensitive(general, interlayerSide, substrateSide),
+                            warnings,
+                            tol,
+                            Warning::UnphysicalEmbeddedCoatingClamped);
         }
 
         //! Outer interface of a thick layer together with internal transmittance of the layer.
@@ -580,39 +591,30 @@ namespace CompoundProduct
         }
 
         //! A part that consists of one interface, given as an Interface. The four properties are
-        //! the same. Only the type and the names of the members change.
-        //! coatedSide is the side of its substrate on which the interface lies in the product.
+        //! the same. Only the type and the names of the members change. frontMedium and
+        //! backMedium are the media in front of the interface and behind it in the product.
         [[nodiscard]] WithDiagnostics<Interface>
           asInterface(const WithDiagnostics<ExternalProperties> & part,
-                      const std::optional<Side> coatedSide = std::nullopt)
+                      const std::optional<Medium> & frontMedium,
+                      const std::optional<Medium> & backMedium)
         {
-            return {.value = {.front = {.t = part.value.Tf, .r = part.value.Rf},
-                              .back = {.t = part.value.Tb, .r = part.value.Rb},
-                              .coatedSide = coatedSide},
-                    .diagnostics = part.diagnostics};
+            return {
+              .value = {.front = {.t = part.value.Tf, .r = part.value.Rf, .medium = frontMedium},
+                        .back = {.t = part.value.Tb, .r = part.value.Rb, .medium = backMedium}},
+              .diagnostics = part.diagnostics};
         }
 
-        //! External properties of a known back part. A back part that is one interface lies on
-        //! the back side of the bulk layer in front of it.
-        [[nodiscard]] ExternalProperties asBackPart(const Assembly & part)
+        [[nodiscard]] WithDiagnostics<Bulk> toBulk(const std::vector<double> & wavelengths,
+                                                   const std::vector<PointResult<double>> & points,
+                                                   const double thickness,
+                                                   const std::optional<Medium> & medium)
         {
-            if(!part.segments().empty())
-            {
-                return part.externalProperties();
-            }
-            const auto last{part.front().applyTo(Side::Back).interface};
-            return {.Tf = last.front.t, .Tb = last.back.t, .Rf = last.front.r, .Rb = last.back.r};
-        }
-        [[nodiscard]] WithDiagnostics<Bulk>
-          toBulk(const std::vector<double> & wavelengths,
-                 const std::vector<PointResult<double>> & points,
-                 const double thickness)
-        {
-            return {.value = {.tau = Helper::makeSeries(
-                                wavelengths,
-                                [&](const size_t index) { return points[index].value; }),
-                              .thickness = thickness},
-                    .diagnostics = diagnosticsOf(wavelengths, points)};
+            return {
+              .value = {.tau = Helper::makeSeries(
+                          wavelengths, [&](const size_t index) { return points[index].value; }),
+                        .thickness = thickness,
+                        .medium = medium},
+              .diagnostics = diagnosticsOf(wavelengths, points)};
         }
 
         //! Applies the rules of a case to the result of a general function. rule gets the index
@@ -637,7 +639,7 @@ namespace CompoundProduct
             const auto points{evaluate<double>(wavelengths.size(), [&](const size_t index) {
                 return rule(index, tau[index].value());
             })};
-            return toBulk(wavelengths, points, general.thickness);
+            return toBulk(wavelengths, points, general.thickness, general.medium);
         }
 
         //! The general functions are called without the correction to the physical limits. A
@@ -657,18 +659,23 @@ namespace CompoundProduct
 
         //! Back pane of a laminate as a known part: an interface to the interlayer that does not
         //! reflect, the glass, and the bare surface towards the air.
-        [[nodiscard]] Assembly paneBehindInterlayer(const Monolithic & pane)
+        [[nodiscard]] Assembly paneBehindInterlayer(const Monolithic & pane,
+                                                    const std::optional<Medium> & interlayerMedium)
         {
-            return Assembly(nonReflectingInterface(pane.bulk.tau.getXArray()))
+            return Assembly(nonReflectingInterface(
+                              pane.bulk.tau.getXArray(), interlayerMedium, pane.bulk.medium))
               .append(pane.bulk, uncoatedInterface(pane));
         }
     }   // namespace
 
     Interface uncoatedInterface(const Monolithic & substrate)
     {
-        return {
-          .front = {.t = 1.0 - substrate.surfaceReflectance, .r = substrate.surfaceReflectance},
-          .back = {.t = 1.0 - substrate.surfaceReflectance, .r = substrate.surfaceReflectance}};
+        return {.front = {.t = 1.0 - substrate.surfaceReflectance,
+                          .r = substrate.surfaceReflectance,
+                          .medium = Medium::Air},
+                .back = {.t = 1.0 - substrate.surfaceReflectance,
+                         .r = substrate.surfaceReflectance,
+                         .medium = substrate.bulk.medium}};
     }
 
     WithDiagnostics<ExternalProperties>
@@ -678,9 +685,11 @@ namespace CompoundProduct
                                                      const Assembly & backPart,
                                                      const Tolerances & tolerances) const
     {
-        const KnownPart front{.externalProperties = frontPart.externalProperties(),
+        const KnownPart front{.externalProperties =
+                                frontPart.withBackTowards(frontBulk.medium).externalProperties(),
                               .bulkToRemainingPart = frontBulk};
-        const KnownPart back{.externalProperties = asBackPart(backPart),
+        const KnownPart back{.externalProperties =
+                               backPart.withFrontTowards(backBulk.medium).externalProperties(),
                              .bulkToRemainingPart = backBulk};
         return remainingPart(*this, &front, &back, tolerances);
     }
@@ -690,7 +699,8 @@ namespace CompoundProduct
                                                 const Bulk & bulk,
                                                 const Tolerances & tolerances) const
     {
-        const KnownPart front{.externalProperties = frontPart.externalProperties(),
+        const KnownPart front{.externalProperties =
+                                frontPart.withBackTowards(bulk.medium).externalProperties(),
                               .bulkToRemainingPart = bulk};
         return remainingPart(*this, &front, nullptr, tolerances);
     }
@@ -700,7 +710,8 @@ namespace CompoundProduct
                                                    const Assembly & backPart,
                                                    const Tolerances & tolerances) const
     {
-        const KnownPart back{.externalProperties = asBackPart(backPart),
+        const KnownPart back{.externalProperties =
+                               backPart.withFrontTowards(bulk.medium).externalProperties(),
                              .bulkToRemainingPart = bulk};
         return remainingPart(*this, nullptr, &back, tolerances);
     }
@@ -708,10 +719,11 @@ namespace CompoundProduct
     WithDiagnostics<Bulk> ExternalProperties::deconstructBulk(const Assembly & frontPart,
                                                               const Assembly & backPart,
                                                               const double thickness,
+                                                              const Medium medium,
                                                               const Tolerances & tolerances) const
     {
-        const auto front{frontPart.externalProperties()};
-        const auto back{asBackPart(backPart)};
+        const auto front{frontPart.withBackTowards(medium).externalProperties()};
+        const auto back{backPart.withFrontTowards(medium).externalProperties()};
         auto allSeries{seriesOf(*this)};
         std::ranges::copy(seriesOf(front), std::back_inserter(allSeries));
         std::ranges::copy(seriesOf(back), std::back_inserter(allSeries));
@@ -723,7 +735,7 @@ namespace CompoundProduct
                                      measuredAt(back, index),
                                      tolerances);
         })};
-        return toBulk(wavelengths, points, thickness);
+        return toBulk(wavelengths, points, thickness, medium);
     }
 
     WithDiagnostics<Monolithic>
@@ -743,7 +755,8 @@ namespace CompoundProduct
         }};
         return {.value = {.surfaceReflectance = series(&MonolithicPoint::surfaceReflectance),
                           .bulk = {.tau = series(&MonolithicPoint::tau),
-                                   .thickness = thickness}},
+                                   .thickness = thickness,
+                                   .medium = Medium::Glass}},
                 .diagnostics = diagnosticsOf(wavelengths, points)};
     }
 
@@ -770,7 +783,8 @@ namespace CompoundProduct
                                                monolithicAt(substrate, index),
                                                tolerances);
                                          }),
-                               Side::Front);
+                               Medium::Air,
+                               substrate.bulk.medium);
         }
         const auto coating{
           deconstructPartBehind(bareSurfaceOf(substrate), substrate.bulk, generalTolerances)};
@@ -781,7 +795,8 @@ namespace CompoundProduct
                                                              monolithicAt(substrate, index),
                                                              tolerances);
                                      }),
-                           Side::Back);
+                           substrate.bulk.medium,
+                           Medium::Air);
     }
 
     WithDiagnostics<Bulk>
@@ -791,9 +806,12 @@ namespace CompoundProduct
                                                 const Tolerances & tolerances) const
     {
         Helper::requireSameWavelengths(seriesOf(*this, {&front, &back}));
-        const auto frontPane{paneBehindInterlayer(front).flipped()};
-        const auto interlayer{deconstructBulk(
-          frontPane, paneBehindInterlayer(back), thickness, withoutCorrection(tolerances))};
+        const auto frontPane{paneBehindInterlayer(front, Medium::PVB).flipped()};
+        const auto interlayer{deconstructBulk(frontPane,
+                                              paneBehindInterlayer(back, Medium::PVB),
+                                              thickness,
+                                              Medium::PVB,
+                                              withoutCorrection(tolerances))};
         return withRules(interlayer.value, [&](const size_t index, const double tau) {
             return interlayerRules(tau,
                                    measuredAt(*this, index),
@@ -823,7 +841,7 @@ namespace CompoundProduct
         const auto coating{deconstructPartInTheMiddle(bareSurfaceOf(front),
                                                       front.bulk,
                                                       interlayer,
-                                                      paneBehindInterlayer(back),
+                                                      paneBehindInterlayer(back, interlayer.medium),
                                                       withoutCorrection(tolerances))};
         return asInterface(withRules(coating.value,
                                      [&](const size_t index, const ExternalPoint & point) {
@@ -833,7 +851,8 @@ namespace CompoundProduct
                                                                      interlayer.tau[index].value(),
                                                                      tolerances);
                                      }),
-                           Side::Back);
+                           front.bulk.medium,
+                           interlayer.medium);
     }
 
     WithDiagnostics<Interface>
@@ -848,13 +867,16 @@ namespace CompoundProduct
                                                       backBulk,
                                                       Assembly(backSurface),
                                                       withoutCorrection(tolerances))};
-        return asInterface(
-          withRules(contact.value, [&](const size_t index, const ExternalPoint & point) {
-              return contactInterfaceRules(point,
+        return asInterface(withRules(contact.value,
+                                     [&](const size_t index, const ExternalPoint & point) {
+                                         return contactInterfaceRules(
+                                           point,
                                            thickLayerAt(frontSurface, frontBulk, index),
                                            thickLayerAt(backSurface, backBulk, index),
                                            tolerances);
-          }));
+                                     }),
+                           frontBulk.medium,
+                           backBulk.medium);
     }
 
     WithDiagnostics<Interface>

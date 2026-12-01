@@ -17,20 +17,17 @@ namespace CompoundProduct
     //! ExternalProperties of a part that is known only as a whole (a measured product, or the
     //! result of deconstructPartBehind, deconstructPartInFrontOf and deconstructPartInTheMiddle).
     //!
-    //! An interface that has a coated side is placed on the side that follows from its place
-    //! in the assembly, however it was deconstructed. The interface that starts an assembly lies
-    //! on the front side of the bulk layer that follows it. An interface that is added with a
-    //! bulk layer lies on the back side of that bulk layer. A coating on the front side of a
-    //! later layer therefore starts an assembly of its own, which is then added as a part:
+    //! An interface lies between the two media between which it was determined. append
+    //! compares the medium of the bulk layer with the media of the two interfaces that touch
+    //! it. An interface is turned if its other side has the medium of the bulk layer, so that a
+    //! coating can be given from either side:
     //!
-    //!     backPane = Assembly(coating).append(glass, surface)
-    //!     laminate = frontPane.append(interlayer, backPane)
+    //!     laminate = frontPane.append(interlayer, coating).append(glass, surface)
     //!
-    //! An interface without a coated side is never flipped. An interface that the caller has
-    //! placed with applyTo is stored as it is:
-    //!
-    //!     laminate = frontPane.append(interlayer, coating.applyTo(Side::Front)).append(glass,
-    //!     surface)
+    //! append throws std::runtime_error if neither side of the interface has the medium of the
+    //! bulk layer. An assembly of several components is never turned, only checked. A side or a
+    //! bulk layer without a medium is not checked. A part that is known only as a whole has no
+    //! media. An interface with the same medium on both sides is stored as it is given.
     //!
     //! An assembly is the only way to write a product. A product in which two interfaces touch,
     //! or which ends with a bulk layer, cannot be written.
@@ -50,13 +47,21 @@ namespace CompoundProduct
         };
 
         explicit Assembly(const Interface & frontPart);
-        explicit Assembly(const PlacedInterface & frontPart);
         explicit Assembly(const ExternalProperties & frontPart);
 
         [[nodiscard]] Assembly append(const Bulk & bulk, const Interface & part) const;
-        [[nodiscard]] Assembly append(const Bulk & bulk, const PlacedInterface & part) const;
         [[nodiscard]] Assembly append(const Bulk & bulk, const ExternalProperties & part) const;
         [[nodiscard]] Assembly append(const Bulk & bulk, const Assembly & part) const;
+
+        //! Adds one bulk layer that is followed by an interface without reflection (t = 1,
+        //! r = 0). This is the interface between glass and an interlayer, and between two
+        //! layers in contact:
+        //!
+        //!     laminate = surface.append(glass).append(interlayer).append(glass, surface)
+        //!
+        //! The interface has the medium of the bulk layer on its front side. Its back side has
+        //! no medium, so that any bulk layer can follow.
+        [[nodiscard]] Assembly append(const Bulk & bulk) const;
 
         //! The same assembly seen from its back side.
         [[nodiscard]] Assembly flipped() const;
@@ -72,12 +77,28 @@ namespace CompoundProduct
         [[nodiscard]] ExternalProperties externalProperties() const;
 
     private:
+        // The deconstruction places a known part next to a bulk layer in the same way as append.
+        friend struct ExternalProperties;
+
+        //! The same assembly with its front towards the given medium. An assembly of one
+        //! interface is turned if its other side has that medium. Throws std::runtime_error if
+        //! the media do not match.
+        [[nodiscard]] Assembly withFrontTowards(const std::optional<Medium> & medium) const;
+
+        //! The same for the back of the assembly.
+        [[nodiscard]] Assembly withBackTowards(const std::optional<Medium> & medium) const;
+
         Interface m_Front;
         std::vector<Segment> m_Segments;
     };
 
     //! \brief Interface that does not reflect (for example glass to interlayer).
-    [[nodiscard]] Interface nonReflectingInterface(const std::vector<double> & wavelengths);
+    //!
+    //! frontMedium and backMedium are the media in front of the interface and behind it.
+    [[nodiscard]] Interface
+      nonReflectingInterface(const std::vector<double> & wavelengths,
+                             const std::optional<Medium> & frontMedium = std::nullopt,
+                             const std::optional<Medium> & backMedium = std::nullopt);
 
     //! \brief Sorted wavelengths that are present in at least one of the products.
     [[nodiscard]] std::vector<double>

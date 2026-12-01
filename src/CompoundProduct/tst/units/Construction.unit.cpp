@@ -45,13 +45,38 @@ namespace
         return Assembly(uncoatedInterface(glass())).append(glassBulk(), coating());
     }
 
-    // The coating of the tests as it lies on the back side of its glass: rf = 0.1, 0.2 is seen
-    // from the glass and rb = 0.3, 0.25 from the other side.
-    Interface coatingOnBackSide()
+    // The glass of the tests with its medium stated.
+    Monolithic glassPane()
+    {
+        auto result{glass()};
+        result.bulk.medium = Medium::Glass;
+        return result;
+    }
+
+    Bulk pvb()
+    {
+        return {.tau = series(wavelengths, {0.97, 0.7}),
+                .thickness = InterlayerThickness,
+                .medium = Medium::PVB};
+    }
+
+    // The coating of the tests between two media. frontMedium is in front of it: rf = 0.1, 0.2
+    // is seen from frontMedium and rb = 0.3, 0.25 from backMedium.
+    Interface coatingBetween(const Medium frontMedium, const Medium backMedium)
     {
         auto result{coating()};
-        result.coatedSide = Side::Back;
+        result.front.medium = frontMedium;
+        result.back.medium = backMedium;
         return result;
+    }
+
+    // Front pane of a laminate: surface to the air, glass, interface to the PVB without
+    // reflection.
+    Assembly frontPaneOfLaminate()
+    {
+        return Assembly(uncoatedInterface(glassPane()))
+          .append(glassPane().bulk,
+                  nonReflectingInterface(wavelengths, Medium::Glass, Medium::PVB));
     }
 }   // namespace
 
@@ -273,253 +298,326 @@ TEST(CompoundProductConstruction, CommonWavelengths)
 }
 
 ///////////////////////////////////////////////////////////////////////////
-/// Coated side of an interface
+/// Media of an interface
 ///////////////////////////////////////////////////////////////////////////
 
-// Input:  coating on the back side, tf = 0.5, 0.6  tb = 0.45, 0.55  rf = 0.1, 0.2  rb = 0.3, 0.25
-// Output: the same coating on the front side, front and back values exchanged
-TEST(CompoundProductCoatedSide, FlippedExchangesTheCoatedSide)
+// Input:  coating between glass (front) and air (back), rf = 0.1, 0.2  rb = 0.3, 0.25
+// Output: flipped, air is in front and glass behind, and the two sides are exchanged
+TEST(CompoundProductMedium, FlippedExchangesTheMedia)
 {
-    const auto flippedCoating{coatingOnBackSide().flipped()};
+    const auto flippedCoating{coatingBetween(Medium::Glass, Medium::Air).flipped()};
 
-    ASSERT_TRUE(flippedCoating.coatedSide.has_value());
-    EXPECT_EQ(flippedCoating.coatedSide.value(), Side::Front);
+    EXPECT_EQ(flippedCoating.front.medium.value(), Medium::Air);
+    EXPECT_EQ(flippedCoating.back.medium.value(), Medium::Glass);
     expectNear(flippedCoating.front.t, {0.45, 0.55}, 1e-12);
     expectNear(flippedCoating.back.t, {0.5, 0.6}, 1e-12);
     expectNear(flippedCoating.front.r, {0.3, 0.25}, 1e-12);
     expectNear(flippedCoating.back.r, {0.1, 0.2}, 1e-12);
 }
 
-// Input:  coating on the back side, rf = 0.1, 0.2  rb = 0.3, 0.25
-// Output: applied to the back side it is not changed, applied to the front side it is flipped
-TEST(CompoundProductCoatedSide, ApplyToFlipsOnlyWhenTheSideDiffers)
+// The coating is given with air in front and glass behind. It is appended behind glass, so that
+// it is turned: glass is in front of it and rf = 0.1, 0.2 is the reflectance seen from the glass.
+TEST(CompoundProductMedium, AppendTurnsAnInterfaceThatIsGivenFromItsOtherSide)
 {
-    const auto onBack{coatingOnBackSide().applyTo(Side::Back).interface};
-    const auto onFront{coatingOnBackSide().applyTo(Side::Front).interface};
+    const auto givenFromTheAir{coatingBetween(Medium::Glass, Medium::Air).flipped()};
 
-    EXPECT_EQ(onBack.coatedSide.value(), Side::Back);
-    expectNear(onBack.front.r, {0.1, 0.2}, 1e-12);
-    expectNear(onBack.back.r, {0.3, 0.25}, 1e-12);
-    EXPECT_EQ(onFront.coatedSide.value(), Side::Front);
-    expectNear(onFront.front.r, {0.3, 0.25}, 1e-12);
-    expectNear(onFront.back.r, {0.1, 0.2}, 1e-12);
-}
+    const auto pane{
+      Assembly(uncoatedInterface(glassPane())).append(glassPane().bulk, givenFromTheAir)};
 
-// Input:  the coating of the tests without a coated side, rf = 0.1, 0.2  rb = 0.3, 0.25
-// Output: not changed for either side
-TEST(CompoundProductCoatedSide, InterfaceWithoutCoatedSideIsNeverFlipped)
-{
-    const auto onFront{coating().applyTo(Side::Front).interface};
-    const auto onBack{coating().applyTo(Side::Back).interface};
-
-    EXPECT_FALSE(onFront.coatedSide.has_value());
-    expectNear(onFront, coating(), 1e-12);
-    expectNear(onBack, coating(), 1e-12);
-}
-
-// Input:  coating on the back side, rf = 0.1, 0.2  rb = 0.3, 0.25
-// Output: as the first interface of an assembly it lies on the front side of the glass behind
-//         it: rf = 0.3, 0.25  rb = 0.1, 0.2
-TEST(CompoundProductCoatedSide, AssemblyStartsWithTheCoatingOnTheFrontSide)
-{
-    const auto pane{Assembly(coatingOnBackSide()).append(glassBulk(), uncoatedInterface(glass()))};
-
-    EXPECT_EQ(pane.front().coatedSide.value(), Side::Front);
-    expectNear(pane.front().front.r, {0.3, 0.25}, 1e-12);
-    expectNear(pane.front().back.r, {0.1, 0.2}, 1e-12);
-}
-
-// Input:  the same coating given as it lies on the front side, rf = 0.3, 0.25  rb = 0.1, 0.2
-// Output: added with a bulk layer it lies on the back side of that layer: rf = 0.1, 0.2
-//         rb = 0.3, 0.25
-TEST(CompoundProductCoatedSide, AddPlacesTheCoatingOnTheBackSide)
-{
-    const auto onFrontSide{coatingOnBackSide().flipped()};
-
-    const auto pane{Assembly(uncoatedInterface(glass())).append(glassBulk(), onFrontSide)};
-
-    const auto & placed{pane.segments()[0].backInterface};
-    EXPECT_EQ(placed.coatedSide.value(), Side::Back);
+    const auto & placed{pane.segments().front().backInterface};
+    EXPECT_EQ(placed.front.medium.value(), Medium::Glass);
+    EXPECT_EQ(placed.back.medium.value(), Medium::Air);
     expectNear(placed.front.r, {0.1, 0.2}, 1e-12);
     expectNear(placed.back.r, {0.3, 0.25}, 1e-12);
 }
 
-// A pane with the coating on its back side is the same product, whether the coating is given as
-// it lies on a back side or as it lies on a front side.
-TEST(CompoundProductCoatedSide, ProductDoesNotDependOnTheSideTheCoatingWasGivenWith)
+// The first interface of an assembly is given with glass in front and air behind. The first
+// append brings glass behind it, so that it is turned: rf = 0.3, 0.25 is seen from the air.
+TEST(CompoundProductMedium, FirstInterfaceIsTurnedByTheFirstAppend)
 {
-    const auto surface{uncoatedInterface(glass())};
+    const auto pane{Assembly(coatingBetween(Medium::Glass, Medium::Air))
+                      .append(glassPane().bulk, uncoatedInterface(glassPane()))};
 
-    const auto fromBackSide{Assembly(surface).append(glassBulk(), coatingOnBackSide())};
-    const auto fromFrontSide{Assembly(surface).append(glassBulk(), coatingOnBackSide().flipped())};
-
-    expectNear(fromFrontSide.externalProperties(), fromBackSide.externalProperties(), 1e-12);
-    expectNear(fromBackSide.externalProperties(), coatedPane().externalProperties(), 1e-12);
+    EXPECT_EQ(pane.front().front.medium.value(), Medium::Air);
+    EXPECT_EQ(pane.front().back.medium.value(), Medium::Glass);
+    expectNear(pane.front().front.r, {0.3, 0.25}, 1e-12);
+    expectNear(pane.front().back.r, {0.1, 0.2}, 1e-12);
 }
 
-// Laminate: surface, glass, interface without reflection, interlayer, coating, glass, surface.
-// The coating lies on the front side of the back pane. It starts the assembly of the back pane,
-// and the back pane is added as a part. The expected product is written with the coating of the
-// tests without a coated side, turned by hand.
-TEST(CompoundProductCoatedSide, CoatingOnTheFrontSideOfTheBackPane)
+// The product is the same from whichever side the coating is given.
+TEST(CompoundProductMedium, ProductDoesNotDependOnTheSideTheCoatingIsGivenFrom)
 {
-    const Bulk interlayer{.tau = series(wavelengths, {0.97, 0.7}),
-                          .thickness = InterlayerThickness};
-    const auto surface{uncoatedInterface(glass())};
-    const auto frontPane{
-      Assembly(surface).append(glassBulk(), nonReflectingInterface(wavelengths))};
+    const auto surface{uncoatedInterface(glassPane())};
+    const auto coatingOnGlass{coatingBetween(Medium::Glass, Medium::Air)};
 
-    const auto backPane{Assembly(coatingOnBackSide()).append(glassBulk(), surface)};
-    const auto laminate{frontPane.append(interlayer, backPane)};
+    const auto given{Assembly(surface).append(glassPane().bulk, coatingOnGlass)};
+    const auto givenFlipped{Assembly(surface).append(glassPane().bulk, coatingOnGlass.flipped())};
 
-    const auto expected{Assembly(surface)
-                          .append(glassBulk(), nonReflectingInterface(wavelengths))
-                          .append(interlayer, coating().flipped())
-                          .append(glassBulk(), surface)
-                          .externalProperties()};
-    expectNear(laminate.externalProperties(), expected, 1e-12);
+    expectNear(given.externalProperties(), givenFlipped.externalProperties(), 1e-12);
 }
 
-// The flipped assembly is the product seen from the back, also when its coating has a coated
-// side.
-TEST(CompoundProductCoatedSide, FlippedAssemblyKeepsTheCoatingWhereItLies)
+// The surface of a pane is given with air in front and glass behind. As the last interface of a
+// pane it is turned, so that the glass is in front of it.
+TEST(CompoundProductMedium, BareSurfaceIsTurnedAtTheBackOfAPane)
 {
-    const auto pane{Assembly(uncoatedInterface(glass())).append(glassBulk(), coatingOnBackSide())};
+    const auto surface{uncoatedInterface(glassPane())};
 
-    const auto reversed{pane.flipped()};
+    const auto pane{Assembly(surface).append(glassPane().bulk, surface)};
 
-    EXPECT_EQ(reversed.front().coatedSide.value(), Side::Front);
-    expectNear(reversed.externalProperties(), pane.externalProperties().flipped(), 1e-12);
-    expectNear(reversed.flipped().externalProperties(), pane.externalProperties(), 1e-12);
+    EXPECT_EQ(pane.front().front.medium.value(), Medium::Air);
+    EXPECT_EQ(pane.segments().front().backInterface.front.medium.value(), Medium::Glass);
+    EXPECT_EQ(pane.segments().front().backInterface.back.medium.value(), Medium::Air);
 }
 
-// The deconstruction of a coating sets the side on which the coating lies in the measured pane.
-TEST(CompoundProductCoatedSide, DeconstructCoatingSetsTheCoatedSide)
+// Laminate: surface, glass, interface without reflection, PVB, coating, glass, surface. The
+// coating lies on the back pane. It is given with glass in front and PVB behind, and the
+// laminate is written in one chain. The coating is turned: PVB is in front of it.
+TEST(CompoundProductMedium, CoatingOnTheBackPaneIsWrittenInOneChain)
 {
-    const auto surface{uncoatedInterface(glass())};
-    const auto coatedOnBack{Assembly(surface).append(glassBulk(), coating()).externalProperties()};
-    const auto coatedOnFront{Assembly(coating()).append(glassBulk(), surface).externalProperties()};
+    const auto surface{uncoatedInterface(glassPane())};
+    const auto coatingOnGlass{coatingBetween(Medium::Glass, Medium::PVB)};
 
-    const auto backCoating{coatedOnBack.deconstructCoating(glass(), Side::Back).value};
-    const auto frontCoating{coatedOnFront.deconstructCoating(glass(), Side::Front).value};
+    const auto laminate{
+      frontPaneOfLaminate().append(pvb(), coatingOnGlass).append(glassPane().bulk, surface)};
 
-    EXPECT_EQ(backCoating.coatedSide.value(), Side::Back);
-    EXPECT_EQ(frontCoating.coatedSide.value(), Side::Front);
+    const auto & placed{laminate.segments()[1].backInterface};
+    EXPECT_EQ(placed.front.medium.value(), Medium::PVB);
+    EXPECT_EQ(placed.back.medium.value(), Medium::Glass);
+    expectNear(placed.front.r, {0.3, 0.25}, 1e-12);
+    expectNear(placed.back.r, {0.1, 0.2}, 1e-12);
+    expectNear(laminate.externalProperties(),
+               frontPaneOfLaminate()
+                 .append(pvb(), coatingOnGlass.flipped())
+                 .append(glassPane().bulk, surface)
+                 .externalProperties(),
+               1e-12);
+}
+
+// A bulk layer that is appended alone is followed by an interface without reflection.
+// Input:  glass of the tests (tau = 0.9, 0.6), medium Glass
+// Output: one segment; its interface has t = 1, r = 0 on both sides, Glass in front of it and
+//         no medium behind it
+TEST(CompoundProductAppendBulk, BulkAloneIsFollowedByAnInterfaceWithoutReflection)
+{
+    const auto part{Assembly(uncoatedInterface(glassPane())).append(glassPane().bulk)};
+
+    ASSERT_EQ(part.segments().size(), 1u);
+    const auto & last{part.segments().front().backInterface};
+    expectNear(last.front.t, {1.0, 1.0}, 1e-12);
+    expectNear(last.front.r, {0.0, 0.0}, 1e-12);
+    expectNear(last.back.t, {1.0, 1.0}, 1e-12);
+    expectNear(last.back.r, {0.0, 0.0}, 1e-12);
+    EXPECT_EQ(last.front.medium.value(), Medium::Glass);
+    EXPECT_FALSE(last.back.medium.has_value());
+}
+
+// Laminate: surface, glass, PVB, glass, surface. The chain without the two interfaces between
+// glass and PVB gives the laminate of the chain in which they are written.
+TEST(CompoundProductAppendBulk, LaminateWithoutWrittenInterfaces)
+{
+    const auto surface{uncoatedInterface(glassPane())};
+    const auto glassToPvb{nonReflectingInterface(wavelengths, Medium::Glass, Medium::PVB)};
+
+    const auto laminate{Assembly(surface)
+                          .append(glassPane().bulk)
+                          .append(pvb())
+                          .append(glassPane().bulk, surface)};
+
+    ASSERT_EQ(laminate.segments().size(), 3u);
+    expectNear(laminate.externalProperties(),
+               Assembly(surface)
+                 .append(glassPane().bulk, glassToPvb)
+                 .append(pvb(), glassToPvb)
+                 .append(glassPane().bulk, surface)
+                 .externalProperties(),
+               1e-12);
+}
+
+// A coating that was determined between glass and air cannot lie next to PVB.
+TEST(CompoundProductMedium, InterfaceCannotBeUsedBetweenOtherMedia)
+{
+    const auto coatingToAir{coatingBetween(Medium::Glass, Medium::Air)};
+
+    EXPECT_THROW(std::ignore = frontPaneOfLaminate().append(pvb(), coatingToAir),
+                 std::runtime_error);
+    EXPECT_THROW(std::ignore = Assembly(coatingToAir).append(pvb(), coatingToAir),
+                 std::runtime_error);
+}
+
+// An assembly of several components is checked but never turned. The back pane is written with
+// its surface to the air first. Behind PVB it does not fit. Flipped by the caller it fits.
+TEST(CompoundProductMedium, AssemblyOfSeveralComponentsIsNotTurned)
+{
+    const auto backPaneFromItsBack{
+      Assembly(uncoatedInterface(glassPane()))
+        .append(glassPane().bulk, coatingBetween(Medium::Glass, Medium::PVB))};
+
+    EXPECT_THROW(std::ignore = frontPaneOfLaminate().append(pvb(), backPaneFromItsBack),
+                 std::runtime_error);
+    EXPECT_NO_THROW(std::ignore =
+                      frontPaneOfLaminate().append(pvb(), backPaneFromItsBack.flipped()));
+}
+
+// An interface without media and a part that is known only as a whole are not checked. They are
+// stored as they are given.
+TEST(CompoundProductMedium, PartsWithoutMediaAreNotChecked)
+{
+    const auto measuredPane{uncoatedPane().externalProperties()};
+
+    const auto withInterface{frontPaneOfLaminate().append(pvb(), coating())};
+    const auto withWhole{frontPaneOfLaminate().append(pvb(), measuredPane)};
+
+    expectNear(withInterface.segments()[1].backInterface.front.r, {0.1, 0.2}, 1e-12);
+    expectNear(withWhole.segments()[1].backInterface.front.r, measuredPane.Rf, 1e-12);
+    EXPECT_FALSE(withWhole.segments()[1].backInterface.front.medium.has_value());
+}
+
+// An interface with the same medium on both sides is stored as it is given.
+TEST(CompoundProductMedium, InterfaceBetweenEqualMediaIsStoredAsGiven)
+{
+    const auto inside{coatingBetween(Medium::PVB, Medium::PVB)};
+
+    const auto asGiven{frontPaneOfLaminate().append(pvb(), inside)};
+    const auto asFlipped{frontPaneOfLaminate().append(pvb(), inside.flipped())};
+
+    expectNear(asGiven.segments()[1].backInterface.front.r, {0.1, 0.2}, 1e-12);
+    expectNear(asFlipped.segments()[1].backInterface.front.r, {0.3, 0.25}, 1e-12);
+}
+
+// The deconstruction of a coating sets the media between which the coating lies.
+TEST(CompoundProductMedium, DeconstructCoatingSetsTheMedia)
+{
+    const auto surface{uncoatedInterface(glassPane())};
+    const auto bulk{glassPane().bulk};
+    const auto coatedOnBack{Assembly(surface).append(bulk, coating()).externalProperties()};
+    const auto coatedOnFront{Assembly(coating()).append(bulk, surface).externalProperties()};
+
+    const auto backCoating{coatedOnBack.deconstructCoating(glassPane(), Side::Back).value};
+    const auto frontCoating{coatedOnFront.deconstructCoating(glassPane(), Side::Front).value};
+
+    EXPECT_EQ(backCoating.front.medium.value(), Medium::Glass);
+    EXPECT_EQ(backCoating.back.medium.value(), Medium::Air);
+    EXPECT_EQ(frontCoating.front.medium.value(), Medium::Air);
+    EXPECT_EQ(frontCoating.back.medium.value(), Medium::Glass);
 }
 
 // A coating that was deconstructed from a pane coated on the back side is used on the front side
 // of the same glass. The product is the measured pane seen from the back.
-TEST(CompoundProductCoatedSide, DeconstructedCoatingIsUsedOnTheOtherSide)
+TEST(CompoundProductMedium, DeconstructedCoatingIsUsedOnTheOtherSide)
 {
-    const auto surface{uncoatedInterface(glass())};
-    const auto coatedOnBack{Assembly(surface).append(glassBulk(), coating()).externalProperties()};
-    const auto backCoating{coatedOnBack.deconstructCoating(glass(), Side::Back).value};
+    const auto surface{uncoatedInterface(glassPane())};
+    const auto bulk{glassPane().bulk};
+    const auto coatedOnBack{Assembly(surface).append(bulk, coating()).externalProperties()};
+    const auto backCoating{coatedOnBack.deconstructCoating(glassPane(), Side::Back).value};
 
-    const auto coatedOnFront{
-      Assembly(backCoating).append(glassBulk(), surface).externalProperties()};
+    const auto coatedOnFront{Assembly(backCoating).append(bulk, surface).externalProperties()};
 
     expectNear(coatedOnFront, coatedOnBack.flipped(), 1e-9);
 }
 
-// A known back part that is one interface lies on the back side of the bulk layer in front of
-// it. The coating is given as it lies on a front side, and the removal still finds the bare
-// front surface: t = 0.96, 0.95  r = 0.04, 0.05.
-TEST(CompoundProductCoatedSide, KnownBackPartOfOneInterfaceLiesOnTheBackSide)
+// A known part of one interface is turned by a deconstruction in the same way as by append. The
+// coating is given with air in front, and the removal still finds the bare front surface:
+// t = 0.96, 0.95  r = 0.04, 0.05.
+TEST(CompoundProductMedium, KnownPartOfOneInterfaceIsTurnedByTheDeconstruction)
 {
+    const auto bulk{glassPane().bulk};
+    const auto coatingOnGlass{coatingBetween(Medium::Glass, Medium::Air)};
     const auto measured{
-      Assembly(uncoatedInterface(glass())).append(glassBulk(), coating()).externalProperties()};
-    const auto givenForFrontSide{coatingOnBackSide().flipped()};
+      Assembly(uncoatedInterface(glassPane())).append(bulk, coatingOnGlass).externalProperties()};
 
     const auto surface{
-      measured.deconstructPartInFrontOf(glassBulk(), Assembly(givenForFrontSide)).value};
+      measured.deconstructPartInFrontOf(bulk, Assembly(coatingOnGlass.flipped())).value};
 
     expectNear(surface.Tf, {0.96, 0.95}, 1e-9);
     expectNear(surface.Rf, {0.04, 0.05}, 1e-9);
     expectNear(surface.Rb, {0.04, 0.05}, 1e-9);
 }
 
-// Laminate: surface, glass, interface without reflection, interlayer, coating, glass, surface.
-// The coating lies on the back pane. Its values in the laminate: tf = 0.5, 0.6  tb = 0.45, 0.55
-// rf = 0.1, 0.2 (seen from the interlayer)  rb = 0.3, 0.25 (seen from the glass of the back pane).
-// Output: the same values, and the coated side Front (the front side of the back pane).
-TEST(CompoundProductCoatedSide, EmbeddedCoatingOnTheBackPane)
+// A known part whose media do not fit the bulk layer is refused by a deconstruction.
+TEST(CompoundProductMedium, DeconstructionRefusesAKnownPartBetweenOtherMedia)
 {
-    const Bulk interlayer{.tau = series(wavelengths, {0.97, 0.7}),
-                          .thickness = InterlayerThickness};
-    const auto surface{uncoatedInterface(glass())};
-    const auto laminate{Assembly(surface)
-                          .append(glassBulk(), nonReflectingInterface(wavelengths))
-                          .append(interlayer, coating())
-                          .append(glassBulk(), surface)
+    const auto measured{uncoatedPane().externalProperties()};
+    const Assembly coatingInLaminate{coatingBetween(Medium::PVB, Medium::PVB)};
+
+    EXPECT_THROW(std::ignore =
+                   measured.deconstructPartInFrontOf(glassPane().bulk, coatingInLaminate),
+                 std::runtime_error);
+    EXPECT_THROW(std::ignore = measured.deconstructPartBehind(coatingInLaminate, glassPane().bulk),
+                 std::runtime_error);
+}
+
+// Laminate: surface, glass, interface without reflection, PVB, coating, glass, surface.
+// The coating lies on the back pane. Its values in the laminate: tf = 0.5, 0.6  tb = 0.45, 0.55
+// rf = 0.1, 0.2 (seen from the PVB)  rb = 0.3, 0.25 (seen from the glass of the back pane).
+// Output: the same values, with PVB in front of the coating and glass behind it.
+TEST(CompoundProductMedium, EmbeddedCoatingOnTheBackPane)
+{
+    const auto laminate{frontPaneOfLaminate()
+                          .append(pvb(), coatingBetween(Medium::PVB, Medium::Glass))
+                          .append(glassPane().bulk, uncoatedInterface(glassPane()))
                           .externalProperties()};
 
     const auto result{
-      laminate.deconstructEmbeddedCoating(glass(), glass(), interlayer, Side::Back).value};
+      laminate.deconstructEmbeddedCoating(glassPane(), glassPane(), pvb(), Side::Back).value};
 
-    EXPECT_EQ(result.coatedSide.value(), Side::Front);
+    EXPECT_EQ(result.front.medium.value(), Medium::PVB);
+    EXPECT_EQ(result.back.medium.value(), Medium::Glass);
     expectNear(result.front.t, {0.5, 0.6}, 1e-9);
     expectNear(result.back.t, {0.45, 0.55}, 1e-9);
     expectNear(result.front.r, {0.1, 0.2}, 1e-9);
     expectNear(result.back.r, {0.3, 0.25}, 1e-9);
 }
 
-// Laminate: surface, glass, coating, interlayer, interface without reflection, glass, surface.
+// Laminate: surface, glass, coating, PVB, interface without reflection, glass, surface.
 // The coating lies on the front pane, which is the default. Its values in the laminate:
 // tf = 0.5, 0.6  tb = 0.45, 0.55  rf = 0.1, 0.2 (seen from the glass of the front pane)
-// rb = 0.3, 0.25 (seen from the interlayer).
-// Output: the same values, and the coated side Back (the back side of the front pane).
-TEST(CompoundProductCoatedSide, EmbeddedCoatingOnTheFrontPaneIsTheDefault)
+// rb = 0.3, 0.25 (seen from the PVB).
+// Output: the same values, with glass in front of the coating and PVB behind it.
+TEST(CompoundProductMedium, EmbeddedCoatingOnTheFrontPaneIsTheDefault)
 {
-    const Bulk interlayer{.tau = series(wavelengths, {0.97, 0.7}),
-                          .thickness = InterlayerThickness};
-    const auto surface{uncoatedInterface(glass())};
-    const auto laminate{Assembly(surface)
-                          .append(glassBulk(), coating())
-                          .append(interlayer, nonReflectingInterface(wavelengths))
-                          .append(glassBulk(), surface)
-                          .externalProperties()};
+    const auto surface{uncoatedInterface(glassPane())};
+    const auto laminate{
+      Assembly(surface)
+        .append(glassPane().bulk, coatingBetween(Medium::Glass, Medium::PVB))
+        .append(pvb(), nonReflectingInterface(wavelengths, Medium::PVB, Medium::Glass))
+        .append(glassPane().bulk, surface)
+        .externalProperties()};
 
-    const auto result{laminate.deconstructEmbeddedCoating(glass(), glass(), interlayer).value};
+    const auto result{laminate.deconstructEmbeddedCoating(glassPane(), glassPane(), pvb()).value};
 
-    EXPECT_EQ(result.coatedSide.value(), Side::Back);
+    EXPECT_EQ(result.front.medium.value(), Medium::Glass);
+    EXPECT_EQ(result.back.medium.value(), Medium::PVB);
     expectNear(result.front.t, {0.5, 0.6}, 1e-9);
     expectNear(result.back.t, {0.45, 0.55}, 1e-9);
     expectNear(result.front.r, {0.1, 0.2}, 1e-9);
     expectNear(result.back.r, {0.3, 0.25}, 1e-9);
 }
 
-// Laminate: surface, glass, interface without reflection, interlayer, coating, glass, surface.
-// The coating lies on the front side of the back pane. The caller places it with applyTo,
-// and append stores it as it is. The product is the same as with the back pane written as an
-// assembly of its own.
-TEST(CompoundProductCoatedSide, PlacedInterfaceIsNotPlacedAgainByAdd)
+// The results of the deconstructions carry the medium of their bulk layer: glass for an
+// uncoated pane, PVB for an interlayer, and the given medium for the general function.
+TEST(CompoundProductMedium, DeconstructedBulkLayersCarryTheirMedium)
 {
-    const Bulk interlayer{.tau = series(wavelengths, {0.97, 0.7}),
-                          .thickness = InterlayerThickness};
-    const auto surface{uncoatedInterface(glass())};
-    const auto frontPane{
-      Assembly(surface).append(glassBulk(), nonReflectingInterface(wavelengths))};
+    const auto pane{uncoatedPane().externalProperties()};
+    const auto surface{uncoatedInterface(glassPane())};
+    const auto backPane{Assembly(nonReflectingInterface(wavelengths, Medium::PVB, Medium::Glass))
+                          .append(glassPane().bulk, surface)};
+    const auto laminate{frontPaneOfLaminate().append(pvb(), backPane).externalProperties()};
 
-    const auto inOneChain{frontPane.append(interlayer, coatingOnBackSide().applyTo(Side::Front))
-                            .append(glassBulk(), surface)};
+    const auto monolithic{pane.deconstructMonolithic(GlassThickness).value};
+    const auto interlayer{
+      laminate.deconstructInterlayer(glassPane(), glassPane(), InterlayerThickness).value};
+    const auto general{
+      laminate.deconstructBulk(frontPaneOfLaminate(), backPane, InterlayerThickness, Medium::PVB)
+        .value};
 
-    const auto backPane{Assembly(coatingOnBackSide()).append(glassBulk(), surface)};
-    const auto & placed{inOneChain.segments()[1].backInterface};
-    EXPECT_EQ(placed.coatedSide.value(), Side::Front);
-    expectNear(placed.front.r, {0.3, 0.25}, 1e-12);
-    expectNear(placed.back.r, {0.1, 0.2}, 1e-12);
-    expectNear(inOneChain.externalProperties(),
-               frontPane.append(interlayer, backPane).externalProperties(),
-               1e-12);
+    EXPECT_EQ(monolithic.bulk.medium.value(), Medium::Glass);
+    EXPECT_EQ(interlayer.medium.value(), Medium::PVB);
+    EXPECT_EQ(general.medium.value(), Medium::PVB);
+    expectNear(general.tau, pvb().tau, 1e-9);
 }
 
-// Input:  coating on the back side, rf = 0.1, 0.2  rb = 0.3, 0.25, placed on the back side
-// Output: as the first interface of an assembly it is stored as it is, not on the front side
-TEST(CompoundProductCoatedSide, PlacedInterfaceIsNotPlacedAgainByTheConstructor)
+// A bulk layer at another thickness keeps its medium.
+TEST(CompoundProductMedium, BulkAtAnotherThicknessKeepsItsMedium)
 {
-    const Assembly part{coatingOnBackSide().applyTo(Side::Back)};
-
-    EXPECT_EQ(part.front().coatedSide.value(), Side::Back);
-    expectNear(part.front().front.r, {0.1, 0.2}, 1e-12);
-    expectNear(part.front().back.r, {0.3, 0.25}, 1e-12);
+    EXPECT_EQ(pvb().atThickness(1.52).medium.value(), Medium::PVB);
 }

@@ -153,8 +153,8 @@ TEST(CompoundProductRoundTrip, BulkBetweenCoatedPanes)
 {
     const auto whole{coatedFrontPane().append(interlayer(), uncoatedBackPane())};
 
-    const auto result{
-      whole.externalProperties().deconstructBulk(coatedFrontPane(), uncoatedBackPane(), InterlayerThickness)};
+    const auto result{whole.externalProperties().deconstructBulk(
+      coatedFrontPane(), uncoatedBackPane(), InterlayerThickness, Medium::PVB)};
 
     EXPECT_TRUE(result.diagnostics.empty());
     expectNear(result.value.tau, interlayer().tau, Tolerance);

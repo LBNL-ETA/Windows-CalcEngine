@@ -120,6 +120,28 @@ namespace CompoundProduct
             return {.front = {.t = part.Tf, .r = part.Rf}, .back = {.t = part.Tb, .r = part.Rb}};
         }
 
+        //! The interface with the given side towards the given medium. An interface that may be
+        //! turned is flipped if its other side has that medium. A medium that is not stated is
+        //! not checked.
+        [[nodiscard]] Interface towards(const Interface & layerInterface,
+                                        const Side side,
+                                        const std::optional<Medium> & medium,
+                                        const bool mayBeTurned)
+        {
+            const auto & near{side == Side::Front ? layerInterface.front : layerInterface.back};
+            const auto & far{side == Side::Front ? layerInterface.back : layerInterface.front};
+            if(!near.medium.has_value() || !medium.has_value() || near.medium == medium)
+            {
+                return layerInterface;
+            }
+            if(mayBeTurned && far.medium == medium)
+            {
+                return layerInterface.flipped();
+            }
+            throw std::runtime_error("Compound product: the medium of an interface does not match "
+                                     "the medium of the bulk layer next to it.");
+        }
+
         //! The interface in front of the bulk layer of the segment with the given index.
         [[nodiscard]] const Interface &
           interfaceInFrontOf(const Interface & front, const Segments & segments, const size_t index)
@@ -128,10 +150,7 @@ namespace CompoundProduct
         }
     }   // namespace
 
-    Assembly::Assembly(const Interface & frontPart) : Assembly{frontPart.applyTo(Side::Front)}
-    {}
-
-    Assembly::Assembly(const PlacedInterface & frontPart) : m_Front{frontPart.interface}
+    Assembly::Assembly(const Interface & frontPart) : m_Front{frontPart}
     {}
 
     Assembly::Assembly(const ExternalProperties & frontPart) : m_Front{asInterface(frontPart)}
@@ -139,14 +158,7 @@ namespace CompoundProduct
 
     Assembly Assembly::append(const Bulk & bulk, const Interface & part) const
     {
-        return append(bulk, part.applyTo(Side::Back));
-    }
-
-    Assembly Assembly::append(const Bulk & bulk, const PlacedInterface & part) const
-    {
-        auto result{*this};
-        result.m_Segments.push_back({.bulk = bulk, .backInterface = part.interface});
-        return result;
+        return append(bulk, Assembly{part});
     }
 
     Assembly Assembly::append(const Bulk & bulk, const ExternalProperties & part) const
@@ -156,9 +168,35 @@ namespace CompoundProduct
 
     Assembly Assembly::append(const Bulk & bulk, const Assembly & part) const
     {
+        auto result{withBackTowards(bulk.medium)};
+        const auto backPart{part.withFrontTowards(bulk.medium)};
+        result.m_Segments.push_back({.bulk = bulk, .backInterface = backPart.m_Front});
+        std::ranges::copy(backPart.m_Segments, std::back_inserter(result.m_Segments));
+        return result;
+    }
+
+    Assembly Assembly::append(const Bulk & bulk) const
+    {
+        return append(bulk, nonReflectingInterface(bulk.tau.getXArray(), bulk.medium));
+    }
+
+    Assembly Assembly::withFrontTowards(const std::optional<Medium> & medium) const
+    {
         auto result{*this};
-        result.m_Segments.push_back({.bulk = bulk, .backInterface = part.m_Front});
-        std::ranges::copy(part.m_Segments, std::back_inserter(result.m_Segments));
+        result.m_Front = towards(m_Front, Side::Front, medium, m_Segments.empty());
+        return result;
+    }
+
+    Assembly Assembly::withBackTowards(const std::optional<Medium> & medium) const
+    {
+        auto result{*this};
+        if(m_Segments.empty())
+        {
+            result.m_Front = towards(m_Front, Side::Back, medium, true);
+            return result;
+        }
+        auto & last{result.m_Segments.back().backInterface};
+        last = towards(last, Side::Back, medium, false);
         return result;
     }
 
@@ -194,35 +232,20 @@ namespace CompoundProduct
         return construct(m_Front, m_Segments);
     }
 
-    Interface nonReflectingInterface(const std::vector<double> & wavelengths)
+    Interface nonReflectingInterface(const std::vector<double> & wavelengths,
+                                     const std::optional<Medium> & frontMedium,
+                                     const std::optional<Medium> & backMedium)
     {
         const auto constant{[&](const double value) {
             return Helper::makeSeries(wavelengths, [=](const size_t) { return value; });
         }};
-        return {.front = {.t = constant(1.0), .r = constant(0.0)},
-                .back = {.t = constant(1.0), .r = constant(0.0)}};
+        return {.front = {.t = constant(1.0), .r = constant(0.0), .medium = frontMedium},
+                .back = {.t = constant(1.0), .r = constant(0.0), .medium = backMedium}};
     }
-
-    namespace
-    {
-        [[nodiscard]] Side otherSide(const Side side)
-        {
-            return side == Side::Front ? Side::Back : Side::Front;
-        }
-    }   // namespace
 
     Interface Interface::flipped() const
     {
-        return {.front = back,
-                .back = front,
-                .coatedSide = coatedSide.has_value() ? std::optional{otherSide(coatedSide.value())}
-                                                     : std::nullopt};
-    }
-
-    PlacedInterface Interface::applyTo(const Side side) const
-    {
-        return {.interface =
-                  coatedSide.has_value() && coatedSide.value() != side ? flipped() : *this};
+        return {.front = back, .back = front};
     }
 
     ExternalProperties ExternalProperties::flipped() const
@@ -237,11 +260,13 @@ namespace CompoundProduct
             throw std::runtime_error("Compound product: thickness must be positive.");
         }
         const auto exponent{newThickness / thickness};
-        return {.tau =
-                  Helper::makeSeries(tau.getXArray(), [&](const size_t index) {
-                      return std::pow(std::max(tau[index].value(), 0.0), exponent);
-                  }),
-                .thickness = newThickness};
+        return {.tau = Helper::makeSeries(tau.getXArray(),
+                                          [&](const size_t index) {
+                                              return std::pow(std::max(tau[index].value(), 0.0),
+                                                              exponent);
+                                          }),
+                .thickness = newThickness,
+                .medium = medium};
     }
 
     std::vector<double> commonWavelengths(const std::vector<ExternalProperties> & products)

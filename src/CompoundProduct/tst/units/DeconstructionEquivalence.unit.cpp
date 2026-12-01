@@ -177,7 +177,8 @@ TEST(CompoundProductEquivalence, InterlayerIsTheBulkBetweenTwoPanes)
     const auto measured{frontPane().append(interlayer(), backPane()).externalProperties()};
 
     const auto caseResult{measured.deconstructInterlayer(frontGlass(), backGlass(), InterlayerThickness)};
-    const auto generalResult{measured.deconstructBulk(frontPane(), backPane(), InterlayerThickness)};
+    const auto generalResult{
+      measured.deconstructBulk(frontPane(), backPane(), InterlayerThickness, Medium::PVB)};
 
     EXPECT_TRUE(caseResult.diagnostics.empty());
     EXPECT_TRUE(generalResult.diagnostics.empty());
@@ -248,7 +249,8 @@ TEST(CompoundProductEquivalence, BulkBetweenTwoPanesIsAnInterfaceThatDoesNotRefl
     {
         EXPECT_EQ(diagnostic.warning, Warning::UnphysicalClamped);
     }
-    const auto asBulk{measured.deconstructBulk(frontPane(), backPane(), InterlayerThickness)};
+    const auto asBulk{
+      measured.deconstructBulk(frontPane(), backPane(), InterlayerThickness, Medium::PVB)};
 
     const auto & tau{asBulk.value.tau};
     const Interface expected{.front = {.t = tau, .r = series(wavelengths, {0.0, 0.0, 0.0, 0.0})},
@@ -346,7 +348,8 @@ TEST(CompoundProductCaseRules, InterlayerBetweenPanesBelowSensitivityThreshold)
     const auto measured{front.append(interlayerBulk, back).externalProperties()};
 
     const auto caseResult{measured.deconstructInterlayer(glass, glass, InterlayerThickness)};
-    const auto generalResult{measured.deconstructBulk(front, back, InterlayerThickness)};
+    const auto generalResult{
+      measured.deconstructBulk(front, back, InterlayerThickness, Medium::PVB)};
 
     ASSERT_EQ(caseResult.diagnostics.size(), 1U);
     EXPECT_TRUE(hasWarning(caseResult.diagnostics, 2.5, Warning::InsensitiveInterlayer));

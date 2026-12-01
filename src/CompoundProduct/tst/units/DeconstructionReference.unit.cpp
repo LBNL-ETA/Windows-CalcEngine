@@ -218,8 +218,8 @@ TEST(CompoundProductDiagnostics, CoatingBehindWeaklyTransmittingSubstrate)
     // equation gives substrate side reflectance of 4.85 there.
     EXPECT_TRUE(
       hasWarning(result.diagnostics, 0.300, Warning::InsensitiveCoatingSubstrateSide));
-    EXPECT_TRUE(hasWarning(result.diagnostics, 0.300, Warning::UnphysicalClamped));
-    EXPECT_FALSE(hasWarning(result.diagnostics, 0.550, Warning::UnphysicalClamped));
+    EXPECT_TRUE(hasWarning(result.diagnostics, 0.300, Warning::UnphysicalCoatingClamped));
+    EXPECT_FALSE(hasWarning(result.diagnostics, 0.550, Warning::UnphysicalCoatingClamped));
     EXPECT_FALSE(
       hasWarning(result.diagnostics, 0.550, Warning::InsensitiveCoatingSubstrateSide));
 
@@ -229,6 +229,45 @@ TEST(CompoundProductDiagnostics, CoatingBehindWeaklyTransmittingSubstrate)
         EXPECT_LE(point.value(), 1.0);
     }
     EXPECT_NEAR(result.value.front.r[3].value(), 0.020392120836534217, 1e-6);
+}
+
+// Every case of Optics 5.1 has its own warning for a result outside the range from 0 to 1.
+// Input:  a laminate that transmits 0.95 at 0.550, more than its two panes of the glass of the
+//         tests allow (one pane transmits 0.912 there)
+// Output: the internal transmittance of the interlayer at 0.550 is limited to 1 and the warning
+//         of the interlayer case is given
+TEST(CompoundProductDiagnostics, UnphysicalInterlayerHasItsOwnWarning)
+{
+    const auto substrateGlass{substrate().deconstructMonolithic(GlassThickness).value};
+    const auto tooTransparent{product({0.003, 0.004, 0.656, 0.950, 0.804, 0.679},
+                                      {0.056, 0.058, 0.069, 0.084, 0.078, 0.063},
+                                      {0.056, 0.058, 0.069, 0.084, 0.078, 0.063})};
+
+    const auto result{
+      tooTransparent.deconstructInterlayer(substrateGlass, substrateGlass, InterlayerThickness)};
+
+    EXPECT_TRUE(hasWarning(result.diagnostics, 0.550, Warning::UnphysicalInterlayerClamped));
+    EXPECT_FALSE(hasWarning(result.diagnostics, 0.550, Warning::UnphysicalClamped));
+    EXPECT_NEAR(result.value.tau[3].value(), 1.0, 1e-12);
+}
+
+// Input:  a laminate with a coating inside that transmits 0.95 at 0.550, more than the same
+//         laminate without the coating (0.902)
+// Output: the transmittance of the coating at 0.550 is limited to 1 and the warning of the
+//         embedded coating case is given
+TEST(CompoundProductDiagnostics, UnphysicalEmbeddedCoatingHasItsOwnWarning)
+{
+    const auto tooTransparent{product({0.002, 0.002, 0.237, 0.950, 0.005, 0.000},
+                                      {0.060, 0.083, 0.244, 0.154, 0.787, 0.851},
+                                      {0.056, 0.058, 0.195, 0.171, 0.808, 0.583})};
+
+    const auto result{
+      tooTransparent.deconstructEmbeddedCoating(glass(), glass(), interlayer(), Side::Front)};
+
+    EXPECT_TRUE(
+      hasWarning(result.diagnostics, 0.550, Warning::UnphysicalEmbeddedCoatingClamped));
+    EXPECT_FALSE(hasWarning(result.diagnostics, 0.550, Warning::UnphysicalClamped));
+    EXPECT_NEAR(result.value.front.t[3].value(), 1.0, 1e-12);
 }
 
 TEST(CompoundProductDiagnostics, OpaqueMonolithic)
