@@ -19,7 +19,8 @@ namespace CompoundProduct
         UnphysicalInterlayerClamped,
         InsensitiveCoatingSubstrateSide,
         InsensitiveCoatingInterlayerSide,
-        InsensitiveInterlayer
+        InsensitiveInterlayer,
+        InsensitiveThicknessReduction
     };
 
     //! \brief One warning at one wavelength.
@@ -88,7 +89,11 @@ namespace CompoundProduct
         //!
         //! Throws std::runtime_error if the thickness of this layer is not positive or if
         //! newThickness is negative. This layer is not changed.
-        [[nodiscard]] Bulk atThickness(double newThickness) const;
+        //! The same material at another thickness. Where the thickness is reduced and the
+        //! internal transmittance is above zero and below the sensitivity threshold, the result
+        //! may be inaccurate and the warning InsensitiveThicknessReduction is given (Optics 5.1).
+        [[nodiscard]] WithDiagnostics<Bulk> atThickness(double newThickness,
+                                                        const Tolerances & tolerances = {}) const;
     };
 
     //! \brief One side of an interface.

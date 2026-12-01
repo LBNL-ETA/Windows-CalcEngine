@@ -142,6 +142,30 @@ namespace CompoundProduct
                                      "the medium of the bulk layer next to it.");
         }
 
+        //! Wavelengths at which a layer absorbs strongly without being opaque. The internal
+        //! transmittance at a smaller thickness is not reliable there (Optics 5.1). A layer
+        //! with the internal transmittance zero is opaque and is not reported here.
+        [[nodiscard]] std::vector<Diagnostic>
+          thicknessReductionDiagnostics(const CSeries & tau,
+                                        const double thicknessRatio,
+                                        const Tolerances & tolerances)
+        {
+            std::vector<Diagnostic> result;
+            if(thicknessRatio >= 1.0)
+            {
+                return result;
+            }
+            for(const auto & point : tau)
+            {
+                if(point.value() > 0.0 && point.value() < tolerances.sensitivityThreshold)
+                {
+                    result.push_back({.wavelength = point.x(),
+                                      .warning = Warning::InsensitiveThicknessReduction});
+                }
+            }
+            return result;
+        }
+
         //! The interface in front of the bulk layer of the segment with the given index.
         [[nodiscard]] const Interface &
           interfaceInFrontOf(const Interface & front, const Segments & segments, const size_t index)
@@ -253,20 +277,24 @@ namespace CompoundProduct
         return {.Tf = Tb, .Tb = Tf, .Rf = Rb, .Rb = Rf};
     }
 
-    Bulk Bulk::atThickness(const double newThickness) const
+    WithDiagnostics<Bulk> Bulk::atThickness(const double newThickness,
+                                            const Tolerances & tolerances) const
     {
         if(thickness <= 0.0 || newThickness < 0.0)
         {
             throw std::runtime_error("Compound product: thickness must be positive.");
         }
         const auto exponent{newThickness / thickness};
-        return {.tau = Helper::makeSeries(tau.getXArray(),
-                                          [&](const size_t index) {
-                                              return std::pow(std::max(tau[index].value(), 0.0),
-                                                              exponent);
-                                          }),
-                .thickness = newThickness,
-                .medium = medium};
+        const Bulk changed{.tau = Helper::makeSeries(tau.getXArray(),
+                                                     [&](const size_t index) {
+                                                         return std::pow(
+                                                           std::max(tau[index].value(), 0.0),
+                                                           exponent);
+                                                     }),
+                           .thickness = newThickness,
+                           .medium = medium};
+        return {.value = changed,
+                .diagnostics = thicknessReductionDiagnostics(tau, exponent, tolerances)};
     }
 
     std::vector<double> commonWavelengths(const std::vector<ExternalProperties> & products)

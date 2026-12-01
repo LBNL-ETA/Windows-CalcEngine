@@ -280,12 +280,12 @@ TEST(CompoundProductRoundTrip, MeasuredPaneAtAnotherThickness)
 
     const auto glass{measured.deconstructMonolithic(GlassThickness).value};
     const auto result{Assembly(uncoatedInterface(glass))
-                        .append(glass.bulk.atThickness(NewThickness), uncoatedInterface(glass))
+                        .append(glass.bulk.atThickness(NewThickness).value, uncoatedInterface(glass))
                         .externalProperties()};
 
     const auto expected{
       Assembly(surfaceOf(frontGlass()))
-        .append(frontGlass().bulk.atThickness(NewThickness), surfaceOf(frontGlass()))
+        .append(frontGlass().bulk.atThickness(NewThickness).value, surfaceOf(frontGlass()))
         .externalProperties()};
     expectNear(result, expected, Tolerance);
 }

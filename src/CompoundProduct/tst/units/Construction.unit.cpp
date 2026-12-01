@@ -238,7 +238,7 @@ TEST(CompoundProductConstruction, TwoIndexMatchedPanesEqualOneThickPane)
                      .append(glassBulk(), surface)
                      .externalProperties()};
     const auto thick{Assembly(surface)
-                       .append(glassBulk().atThickness(2.0 * GlassThickness), surface)
+                       .append(glassBulk().atThickness(2.0 * GlassThickness).value, surface)
                        .externalProperties()};
 
     expectNear(two, thick, 1e-12);
@@ -251,15 +251,15 @@ TEST(CompoundProductConstruction, BulkAtAnotherThickness)
 {
     const auto pane{glassBulk()};
 
-    const auto thicker{pane.atThickness(12.0)};
-    const auto thinner{pane.atThickness(3.0)};
+    const auto thicker{pane.atThickness(12.0).value};
+    const auto thinner{pane.atThickness(3.0).value};
 
     expectNear(pane.tau, {0.9, 0.6}, 1e-12);
     expectNear(thicker.tau, {0.81, 0.36}, 1e-12);
     expectNear(thinner.tau, {std::sqrt(0.9), std::sqrt(0.6)}, 1e-12);
     EXPECT_DOUBLE_EQ(thicker.thickness, 12.0);
     EXPECT_DOUBLE_EQ(thinner.thickness, 3.0);
-    expectNear(thicker.atThickness(6.0).tau, pane.tau, 1e-12);
+    expectNear(thicker.atThickness(6.0).value.tau, pane.tau, 1e-12);
 }
 
 // A layer without a thickness cannot be changed to another thickness.
@@ -431,6 +431,36 @@ TEST(CompoundProductAppendBulk, LaminateWithoutWrittenInterfaces)
                  .append(glassPane().bulk, surface)
                  .externalProperties(),
                1e-12);
+}
+
+// A reduction of the thickness is not reliable where the layer absorbs strongly (Optics 5.1).
+// Input:  bulk layer with tau = 0.9, 0.3 and 0.0 at the thickness 6
+// Output: at the thickness 3 one warning, at the wavelength with tau = 0.3: it is below the
+//         limit 0.328 and the layer is not opaque there. At the thickness 12 no warning.
+TEST(CompoundProductThickness, ReductionWarnsWhereTheLayerAbsorbsStrongly)
+{
+    const std::vector<double> lambdas{0.4, 0.5, 0.6};
+    const Bulk layer{.tau = series(lambdas, {0.9, 0.3, 0.0}), .thickness = 6.0};
+
+    const auto thinner{layer.atThickness(3.0)};
+    const auto thicker{layer.atThickness(12.0)};
+
+    ASSERT_EQ(thinner.diagnostics.size(), 1u);
+    EXPECT_NEAR(thinner.diagnostics.front().wavelength, 0.5, 1e-12);
+    EXPECT_EQ(thinner.diagnostics.front().warning, Warning::InsensitiveThicknessReduction);
+    EXPECT_NEAR(thinner.value.tau[1].value(), std::sqrt(0.3), 1e-12);
+    EXPECT_TRUE(thicker.diagnostics.empty());
+}
+
+// The limit of the warning is the sensitivity threshold of the tolerances.
+TEST(CompoundProductThickness, ReductionWarningFollowsTheTolerances)
+{
+    const std::vector<double> lambdas{0.4, 0.5, 0.6};
+    const Bulk layer{.tau = series(lambdas, {0.9, 0.3, 0.0}), .thickness = 6.0};
+
+    const auto result{layer.atThickness(3.0, Tolerances{.sensitivityThreshold = 0.0})};
+
+    EXPECT_TRUE(result.diagnostics.empty());
 }
 
 // A coating that was determined between glass and air cannot lie next to PVB.
@@ -619,5 +649,5 @@ TEST(CompoundProductMedium, DeconstructedBulkLayersCarryTheirMedium)
 // A bulk layer at another thickness keeps its medium.
 TEST(CompoundProductMedium, BulkAtAnotherThicknessKeepsItsMedium)
 {
-    EXPECT_EQ(pvb().atThickness(1.52).medium.value(), Medium::PVB);
+    EXPECT_EQ(pvb().atThickness(1.52).value.medium.value(), Medium::PVB);
 }
