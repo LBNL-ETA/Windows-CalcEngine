@@ -297,7 +297,7 @@ namespace CompoundProduct
             if(opaque)
             {
                 return {.value = {.surfaceReflectance = reflectance, .tau = 0.0},
-                        .warnings = {Warning::OpaqueLayer}};
+                        .warnings = {Warning::OpaquePane}};
             }
             const auto surface{interfaceReflectance(transmittance, reflectance)};
             const auto [tau, warnings]{
@@ -371,7 +371,7 @@ namespace CompoundProduct
             if(std::abs(meanTransmittance(laminate)) < tol.limitOfDetection
                || panes < Helper::SmallNumber)
             {
-                return {.value = 0.0, .warnings = {Warning::InsensitiveInterlayer}};
+                return {.value = 0.0, .warnings = {Warning::OpaqueLaminate}};
             }
             const auto insensitive{std::sqrt(panes) < tol.interlayerSensitivityThreshold};
             return physical(general,
@@ -409,7 +409,7 @@ namespace CompoundProduct
             if(opaque(front.tau) || opaque(interlayer)
                || opaque(back.tau))
             {
-                return {.value = {}, .warnings = {Warning::OpaqueLayer}};
+                return {.value = {}, .warnings = {Warning::OpaqueLaminateLayer}};
             }
             const auto interlayerSide{
               interlayer * back.tau < tol.sensitivityThreshold};
@@ -417,7 +417,7 @@ namespace CompoundProduct
             const auto warnings{
               appended(appended({}, interlayerSide, Warning::InsensitiveCoatingInterlayerSide),
                        substrateSide,
-                       Warning::InsensitiveCoatingSubstrateSide)};
+                       Warning::InsensitiveEmbeddedCoatingSubstrateSide)};
             return physical(withoutInsensitive(general, interlayerSide, substrateSide),
                             warnings,
                             tol,
@@ -463,7 +463,7 @@ namespace CompoundProduct
             if(std::abs(front.tau) < tol.limitOfDetection
                || std::abs(back.tau) < tol.limitOfDetection)
             {
-                return {.value = {}, .warnings = {Warning::OpaqueLayer}};
+                return {.value = {}, .warnings = {Warning::OpaqueThickLayer}};
             }
             return physical(general, {}, tol);
         }

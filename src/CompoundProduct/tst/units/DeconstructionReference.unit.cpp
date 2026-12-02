@@ -281,7 +281,7 @@ TEST(CompoundProductDiagnostics, OpaqueMonolithic)
     const auto result{measured.deconstructMonolithic(GlassThickness)};
 
     ASSERT_EQ(result.diagnostics.size(), 2U);
-    EXPECT_TRUE(hasWarning(result.diagnostics, 0.3, Warning::OpaqueLayer));
+    EXPECT_TRUE(hasWarning(result.diagnostics, 0.3, Warning::OpaquePane));
     EXPECT_TRUE(hasWarning(result.diagnostics, 5.0, Warning::NoData));
     EXPECT_NEAR(result.value.surfaceReflectance[0].value(), 0.07, 1e-12);
     EXPECT_NEAR(result.value.bulk.tau[0].value(), 0.0, 1e-12);
@@ -315,6 +315,59 @@ TEST(CompoundProductDiagnostics, OpaqueLaminate)
     EXPECT_TRUE(hasWarning(result.diagnostics, 0.300, Warning::InsensitiveInterlayer));
     EXPECT_FALSE(hasWarning(result.diagnostics, 0.550, Warning::InsensitiveInterlayer));
     EXPECT_NEAR(result.value.tau[3].value(), 0.994046815431529, 1e-6);
+}
+
+// Every case has its own warning for an opaque wavelength.
+// Input:  the laminate of the tests with the transmittance 0.0005 at 0.300, below the limit of
+//         detection 0.001
+// Output: the internal transmittance of the interlayer at 0.300 is zero, with the warning of the
+//         interlayer case
+TEST(CompoundProductDiagnostics, OpaqueLaminateHasItsOwnWarning)
+{
+    const auto substrateGlass{substrate().deconstructMonolithic(GlassThickness).value};
+    const auto opaqueAtFirst{product({0.0005, 0.004, 0.656, 0.902, 0.804, 0.679},
+                                     {0.056, 0.058, 0.069, 0.084, 0.078, 0.063},
+                                     {0.056, 0.058, 0.069, 0.084, 0.078, 0.063})};
+
+    const auto result{
+      opaqueAtFirst.deconstructInterlayer(substrateGlass, substrateGlass, InterlayerThickness)};
+
+    EXPECT_TRUE(hasWarning(result.diagnostics, 0.300, Warning::OpaqueLaminate));
+    EXPECT_FALSE(hasWarning(result.diagnostics, 0.300, Warning::InsensitiveInterlayer));
+    EXPECT_NEAR(result.value.tau[0].value(), 0.0, 1e-12);
+}
+
+// Input:  the laminate with a coating inside; at 0.300 the front glass has the internal
+//         transmittance 0.225, below the limit 0.328
+// Output: the reflectance of the coating on the glass side at 0.300 is set to zero, with the
+//         warning of the coating inside a laminate (not the one of a coating on a pane)
+TEST(CompoundProductDiagnostics, InsensitiveSubstrateSideOfAnEmbeddedCoatingHasItsOwnWarning)
+{
+    const auto result{laminateWithEmbeddedCoating().deconstructEmbeddedCoating(
+      glass(), glass(), interlayer(), Side::Front)};
+
+    EXPECT_TRUE(hasWarning(
+      result.diagnostics, 0.300, Warning::InsensitiveEmbeddedCoatingSubstrateSide));
+    EXPECT_FALSE(
+      hasWarning(result.diagnostics, 0.300, Warning::InsensitiveCoatingSubstrateSide));
+    EXPECT_NEAR(result.value.front.r[0].value(), 0.0, 1e-12);
+}
+
+// Input:  two thick layers in contact; the front layer has the internal transmittance zero at
+//         0.300
+// Output: the interface between the layers is zero at 0.300, with the warning of this case
+TEST(CompoundProductDiagnostics, OpaqueThickLayerHasItsOwnWarning)
+{
+    const Monolithic opaqueAtFirst{
+      .surfaceReflectance = series(wavelengths, {0.05, 0.05, 0.05, 0.05, 0.05, 0.05}),
+      .bulk = {.tau = series(wavelengths, {0.0, 0.5, 0.9, 0.9, 0.9, 0.9}),
+               .thickness = GlassThickness}};
+
+    const auto result{substrate().deconstructDoubleMonolithic(opaqueAtFirst, glass())};
+
+    EXPECT_TRUE(hasWarning(result.diagnostics, 0.300, Warning::OpaqueThickLayer));
+    EXPECT_FALSE(hasWarning(result.diagnostics, 0.300, Warning::OpaqueLayer));
+    EXPECT_NEAR(result.value.front.t[0].value(), 0.0, 1e-12);
 }
 
 TEST(CompoundProductDiagnostics, DifferentWavelengthsThrow)

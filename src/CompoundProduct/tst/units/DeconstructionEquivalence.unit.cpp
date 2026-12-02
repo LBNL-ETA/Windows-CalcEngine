@@ -379,7 +379,7 @@ TEST(CompoundProductCaseRules, EmbeddedCoatingBehindOpaqueFrontGlass)
       bareSurfaceOf(front), bulkOf(front), interlayerBulk, backPart)};
 
     ASSERT_EQ(caseResult.diagnostics.size(), 1U);
-    EXPECT_TRUE(hasWarning(caseResult.diagnostics, 2.5, Warning::OpaqueLayer));
+    EXPECT_TRUE(hasWarning(caseResult.diagnostics, 2.5, Warning::OpaqueLaminateLayer));
     expectNear(caseResult.value.front.t, {0.5, 0.0}, Tolerance);
     expectNear(caseResult.value.back.t, {0.45, 0.0}, Tolerance);
     expectNear(caseResult.value.front.r, {0.1, 0.0}, Tolerance);

@@ -10,14 +10,30 @@ namespace CompoundProduct
 {
     enum class Warning
     {
+        //! General functions: a bulk layer next to the unknown part is opaque.
         OpaqueLayer,
+        //! Uncoated pane: the pane is opaque.
+        OpaquePane,
+        //! Coating on a pane: the glass under the coating is opaque.
         OpaqueSubstrate,
+        //! Interlayer: the laminate is opaque.
+        OpaqueLaminate,
+        //! Coating inside a laminate: a pane or the interlayer of the laminate is opaque.
+        OpaqueLaminateLayer,
+        //! Two thick layers in contact: one of the two layers is opaque.
+        OpaqueThickLayer,
         NoData,
+        //! Uncoated pane, two thick layers in contact and the general functions.
         UnphysicalClamped,
         UnphysicalCoatingClamped,
         UnphysicalEmbeddedCoatingClamped,
         UnphysicalInterlayerClamped,
+        //! Coating on a pane: the calculated value is kept.
         InsensitiveCoatingSubstrateSide,
+        //! Coating inside a laminate: the reflectance on the glass side is set to zero.
+        InsensitiveEmbeddedCoatingSubstrateSide,
+        //! Coating inside a laminate: transmittance and reflectance on the interlayer side are
+        //! set to zero.
         InsensitiveCoatingInterlayerSide,
         InsensitiveInterlayer,
         InsensitiveThicknessReduction
