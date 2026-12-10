@@ -49,7 +49,7 @@ For compiler-specific presets (`gcc-13`, `clang-18`, `vs2022`, etc.), see "Per-m
 
 #### Per-machine compiler presets (`CMakeUserPresets.json`)
 
-`CMakePresets.json` ships only the four `default-*` / `local-*` framework presets — no compiler choices. To get explicit per-compiler presets (`vs2022-debug`, `gcc-13-release`, `clang-18-debug`, etc.), each developer maintains their own `CMakeUserPresets.json` next to `CMakePresets.json`. It is gitignored, read automatically by CMake (and CLion, VS Code, etc.), and stays on the developer's machine.
+`CMakePresets.json` ships only the `default` / `local` framework presets — no compiler choices. To get explicit per-compiler presets (`vs2022-debug`, `gcc-13-release`, `clang-18-debug`, etc.), each developer maintains their own `CMakeUserPresets.json` next to `CMakePresets.json`. It is gitignored, read automatically by CMake (and CLion, VS Code, etc.), and stays on the developer's machine.
 
 Personal presets `inherit` from one of the shipped presets (usually `local`, which gives you sibling-repo overrides for free) and override whatever they want. A complete realistic example — building with WSL Clang on a Windows machine, with CLion 2023.2+ routed through the WSL toolchain automatically:
 
@@ -86,18 +86,24 @@ A few things going on in that one preset:
 
 Add as many of those blocks as you have toolchains you want explicit presets for (one per compiler × build type). Each gets its own `binaryDir` so Debug and Release artifacts don't clobber each other.
 
-Alternative if you don't want a personal preset at all: set `CC` and `CXX` environment variables in your shell rc (`~/.bashrc`, PowerShell profile) before invoking `cmake --preset default-release`. CMake picks them up. Tradeoff — affects every CMake project on your machine, not just this one.
+Alternative if you don't want a personal preset at all: set `CC` and `CXX` environment variables in your shell rc (`~/.bashrc`, PowerShell profile) before invoking `cmake --preset default`. CMake picks them up. Tradeoff — affects every CMake project on your machine, not just this one.
 
 ### Build
 
-Each preset lands in its own subdirectory under `build/`:
+Each configure preset has its own subdirectory under `build/` (`build/default`, `build/local`), which holds both Debug and Release.
 
 ```
-cmake --build build/default-release --parallel
-cmake --build build/default-debug   --parallel
-cmake --build build/clang-18-release --parallel        # if you ran cmake-user-presets
-cmake --build build/vs2022-release   --parallel
+cmake --build --preset default-release
+cmake --build --preset default-debug
 ```
+
+All three steps in one command, with the workflow preset of the same name:
+
+```
+cmake --workflow --preset default-release
+```
+
+Choosing Debug or Release at build time needs a multi-configuration generator, which is the default on Windows (Visual Studio). The default on Linux and macOS (Makefiles) fixes the build type at configure time: there the presets build Release, also the `-debug` ones. For a Debug build on those platforms, configure with `cmake --preset default -DCMAKE_BUILD_TYPE=Debug`.
 
 ### Manual configure (without presets)
 

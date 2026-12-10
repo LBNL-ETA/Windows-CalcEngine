@@ -3,54 +3,163 @@
     "configurePresets": [
         {
             "name": "default",
-            "hidden": true,
-            "description": "Base: fetches all dependencies from their declared remotes via FetchContent. Inherited by default-debug and default-release.",
-            "binaryDir": "${sourceDir}/build/default"
-        },
-        {
-            "name": "default-debug",
-            "displayName": "Default (Debug)",
-            "inherits": "default",
-            "binaryDir": "${sourceDir}/build/default-debug",
+            "displayName": "Default (dependencies from remotes)",
+            "description": "Fetches all dependencies from their declared remotes via FetchContent. Debug/Release is chosen at build time (use the default-debug / default-release build presets).",
+            "binaryDir": "${sourceDir}/build/default",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "default-release",
-            "displayName": "Default (Release)",
-            "inherits": "default",
-            "binaryDir": "${sourceDir}/build/default-release",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
+                "CMAKE_CONFIGURATION_TYPES": "Release;Debug;RelWithDebInfo;MinSizeRel"
             }
         },
         {
             "name": "local",
-            "hidden": true,
-            "description": "Development mode: build this project and its dependency graph from sibling working copies (../<Name>) when checked out, each falling back to its remote when absent. Sets LBNL_LOCAL_SIBLINGS, a cache flag that cascades into sub-builds so the whole tree resolves locally; `default` leaves it off so everything comes from remotes. Inherited by local-debug, local-release, and script-generated compiler presets.",
+            "displayName": "Local (sibling repos)",
+            "description": "Development mode: build this project and its dependency graph from sibling working copies (../<Name>) when checked out, each falling back to its remote when absent. Sets LBNL_LOCAL_SIBLINGS, a cache flag that cascades into sub-builds so the whole tree resolves locally; `default` leaves it off so everything comes from remotes. Debug/Release is chosen at build time (use the local-debug / local-release build presets). Also inherited by personal compiler presets.",
             "inherits": "default",
+            "binaryDir": "${sourceDir}/build/local",
             "cacheVariables": {
-                "LBNL_LOCAL_SIBLINGS": { "type": "BOOL", "value": "ON" }
+                "LBNL_LOCAL_SIBLINGS": {
+                    "type": "BOOL",
+                    "value": "ON"
+                }
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "default-debug",
+            "displayName": "Default Debug",
+            "configurePreset": "default",
+            "configuration": "Debug"
+        },
+        {
+            "name": "default-release",
+            "displayName": "Default Release",
+            "configurePreset": "default",
+            "configuration": "Release"
+        },
+        {
+            "name": "local-debug",
+            "displayName": "Local Debug",
+            "configurePreset": "local",
+            "configuration": "Debug"
+        },
+        {
+            "name": "local-release",
+            "displayName": "Local Release",
+            "configurePreset": "local",
+            "configuration": "Release"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "default-debug",
+            "displayName": "Default Debug",
+            "configurePreset": "default",
+            "configuration": "Debug",
+            "output": {
+                "verbosity": "verbose"
+            }
+        },
+        {
+            "name": "default-release",
+            "displayName": "Default Release",
+            "configurePreset": "default",
+            "configuration": "Release",
+            "output": {
+                "verbosity": "verbose"
             }
         },
         {
             "name": "local-debug",
-            "displayName": "Local (Debug)",
-            "inherits": "local",
-            "binaryDir": "${sourceDir}/build/local-debug",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
+            "displayName": "Local Debug",
+            "configurePreset": "local",
+            "configuration": "Debug",
+            "output": {
+                "verbosity": "verbose"
             }
         },
         {
             "name": "local-release",
-            "displayName": "Local (Release)",
-            "inherits": "local",
-            "binaryDir": "${sourceDir}/build/local-release",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
+            "displayName": "Local Release",
+            "configurePreset": "local",
+            "configuration": "Release",
+            "output": {
+                "verbosity": "verbose"
             }
+        }
+    ],
+    "workflowPresets": [
+        {
+            "name": "default-debug",
+            "displayName": "Default Debug (configure, build, test)",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "default"
+                },
+                {
+                    "type": "build",
+                    "name": "default-debug"
+                },
+                {
+                    "type": "test",
+                    "name": "default-debug"
+                }
+            ]
+        },
+        {
+            "name": "default-release",
+            "displayName": "Default Release (configure, build, test)",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "default"
+                },
+                {
+                    "type": "build",
+                    "name": "default-release"
+                },
+                {
+                    "type": "test",
+                    "name": "default-release"
+                }
+            ]
+        },
+        {
+            "name": "local-debug",
+            "displayName": "Local Debug (configure, build, test)",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "local"
+                },
+                {
+                    "type": "build",
+                    "name": "local-debug"
+                },
+                {
+                    "type": "test",
+                    "name": "local-debug"
+                }
+            ]
+        },
+        {
+            "name": "local-release",
+            "displayName": "Local Release (configure, build, test)",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "local"
+                },
+                {
+                    "type": "build",
+                    "name": "local-release"
+                },
+                {
+                    "type": "test",
+                    "name": "local-release"
+                }
+            ]
         }
     ]
 }

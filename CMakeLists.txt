@@ -2,6 +2,27 @@ cmake_minimum_required(VERSION 3.14)
 
 project(Windows-CalcEngine VERSION 1.0.78 LANGUAGES CXX)
 
+# The presets choose Debug/Release at build time, which only multi-configuration
+# generators (Visual Studio, Xcode, Ninja Multi-Config) can do. A
+# single-configuration generator (Makefiles, plain Ninja) fixes the build type at
+# configure time, and with none given it would build unoptimized. Default to
+# Release there, so the presets work with nothing but CMake and a compiler.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    get_property(_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(NOT _is_multi_config)
+        # The presets list the configurations (Release first) for the
+        # multi-configuration generators; it means nothing here. Reading it
+        # first keeps CMake from warning that the variable was not used.
+        set(_ignored_configuration_types "${CMAKE_CONFIGURATION_TYPES}")
+        unset(CMAKE_CONFIGURATION_TYPES CACHE)
+    endif()
+    if(NOT _is_multi_config AND NOT CMAKE_BUILD_TYPE)
+        set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+        message(STATUS "Single-configuration generator: building Release. "
+                       "For Debug, configure with -DCMAKE_BUILD_TYPE=Debug.")
+    endif()
+endif()
+
 set(target_name ${PROJECT_NAME})
 
 set(CMAKE_CXX_STANDARD 20)
