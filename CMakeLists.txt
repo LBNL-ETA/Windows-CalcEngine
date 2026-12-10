@@ -137,6 +137,13 @@ endif ()
 #   message( STATUS "${_variableName}" )
 # endforeach()
 
+# CREATE_TEST_TARGETS_WCE registers each test executable with CTest. That only
+# reaches `ctest` (and the test / workflow presets) when testing is enabled, and
+# it has to be enabled here, before the test targets are created.
+if (BUILD_WCE_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    enable_testing()
+endif ()
+
 if (NOT ${SINGLE_PROJECT})
     if (${BUILD_WCE_TESTING})
         include_directories(src/helper)

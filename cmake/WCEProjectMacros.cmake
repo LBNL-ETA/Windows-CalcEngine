@@ -1,19 +1,3 @@
-# Add google tests macro
-macro(ADD_GOOGLE_TESTS_WCE executable)
-    foreach (source ${ARGN})
-        string(REGEX MATCH .*cpp|.*cc source "${source}")
-        if (source)
-            file(READ "${source}" contents)
-            string(REGEX MATCHALL "TEST_?F?\\(([A-Za-z_0-9 ,]+)\\)" found_tests "${contents}")
-            foreach (hit ${found_tests})
-                string(REGEX REPLACE ".*\\(( )*([A-Za-z_0-9]+)( )*,( )*([A-Za-z_0-9]+)( )*\\).*" "\\2.\\5" test_name ${hit})
-                add_test(NAME ${test_name}
-                        COMMAND "${executable}" "--gtest_filter=${test_name}")
-            endforeach (hit)
-        endif ()
-    endforeach ()
-endmacro()
-
 # Create source groups automatically based on file path
 macro(CREATE_SRC_GROUPS_WCE SRC)
     foreach (F ${SRC})
@@ -52,7 +36,10 @@ macro(CREATE_TEST_TARGETS_WCE BASE_NAME SRC DEPENDENCIES)
                 gtest
         )
 
-        ADD_GOOGLE_TESTS_WCE(${BASE_NAME}_tests ${SRC})
+        # One CTest entry per test executable, so `ctest` runs every test in
+        # it. (Registering the cases one by one from the source text missed
+        # the tests that are not written as plain TEST / TEST_F.)
+        add_test(NAME ${BASE_NAME}_tests COMMAND ${BASE_NAME}_tests)
     endif ()
 endmacro()
 
